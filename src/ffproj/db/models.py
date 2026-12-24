@@ -16,7 +16,12 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from ffproj.ingest.clean import DEF_STAT_COLUMNS, KICK_STAT_COLUMNS, PLAYER_WEEK_STAT_COLUMNS
+from ffproj.ingest.clean import (
+    DEF_STAT_COLUMNS,
+    EXPECTED_COLUMNS,
+    KICK_STAT_COLUMNS,
+    PLAYER_WEEK_STAT_COLUMNS,
+)
 
 
 class Base(DeclarativeBase):
@@ -80,7 +85,8 @@ class PlayerWeek(Base):
 # rather than writing out 50 near-identical lines. (They're table columns used by Core
 # inserts and pandas reads, not ORM attributes.) Kicker and team-defense rows share the
 # table: each row fills only its own position's columns.
-for _col in [*PLAYER_WEEK_STAT_COLUMNS, *KICK_STAT_COLUMNS, *DEF_STAT_COLUMNS]:
+for _col in [*PLAYER_WEEK_STAT_COLUMNS, *KICK_STAT_COLUMNS, *DEF_STAT_COLUMNS,
+             *EXPECTED_COLUMNS]:
     PlayerWeek.__table__.append_column(Column(_col, Float, nullable=True))
 
 
@@ -111,6 +117,20 @@ class RosterWeek(Base):
     team: Mapped[str | None] = mapped_column(String(4))
     position: Mapped[str | None] = mapped_column(String(4))
     status: Mapped[str | None] = mapped_column(String(8))  # ACT, INA, RES, CUT, ...
+
+
+class InjuryReport(Base):
+    """A player's final injury report for a week (codes in ingest.clean.clean_injuries)."""
+
+    __tablename__ = "injury_reports"
+    __table_args__ = (UniqueConstraint("player_id", "season", "week"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    player_id: Mapped[str] = mapped_column(String, index=True)
+    season: Mapped[int] = mapped_column(Integer, index=True)
+    week: Mapped[int] = mapped_column(Integer)
+    injury_report: Mapped[int] = mapped_column(Integer)
+    practice_report: Mapped[int] = mapped_column(Integer)
 
 
 class Projection(Base):
