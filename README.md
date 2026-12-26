@@ -13,15 +13,23 @@ scoring.
 
 ## What it does
 
-- **Projects every player's weekly fantasy points**, kickers and team defenses included,
-  with LightGBM models trained on 2018–2025 NFL data, and a **calibrated range**
-  (5th–95th percentile) for each projection.
+- **Projects every player's weekly fantasy points**, kickers and team defenses included, by
+  averaging our own LightGBM model (trained on 2018–2025 NFL data) with Sleeper's and ESPN's
+  projections, with a **calibrated range** for each. The average is more accurate than either
+  site ([numbers below](#compared-with-sleeper-and-espn)).
+- **Player pages:** season stats and a game log, with what we, Sleeper and ESPN projected
+  next to what the player scored.
+- **Accuracy page:** this season's error for all three sources, by position and by week.
+- **Draft room:** a mock draft against computer teams, or a companion for your real draft.
+  Each pick's advice comes from simulating the rest of the draft in your browser. The board
+  is rebuilt from each new season's draft positions, so it carries on year after year.
 - **Start/sit:** the probability that player A outscores player B, from 10,000 simulated games.
 - **Trade evaluator:** simulated rest-of-season points and playoff odds for both teams,
   before vs. after a trade.
 - **Playoff and championship odds:** simulates the rest of the league's schedule and its
   playoff bracket 10,000 times, using real rosters, records and the league's tiebreaker.
-  Completed playoff weeks use the league's actual scores.
+  Finished games count at their real scores, and once the playoffs start the page shows the
+  bracket.
 - **Advisor:** one page that tells a manager what to do this week: lineup swaps, waiver
   adds and K/DEF streams, IR stashes, and 2- and 3-way trade ideas with a drafted message
   to copy (nothing is ever sent). Every option is judged by re-simulating the season. A
@@ -35,7 +43,29 @@ scoring.
 - **Works on phones:** every page fits a phone screen, with a menu button for the pages
   and tables that keep the key numbers in view (see [Screenshots](#screenshots)).
 
-## Results (held-out 2025 season)
+## Results
+
+### Compared with Sleeper and ESPN
+
+Startable players (the top 16 QB, 36 RB, 48 WR and 16 TE each week), full PPR, RMSE. Each
+season's model is trained only on earlier seasons, and all sources are scored on the same games.
+
+| Season | Our model alone | Sleeper | ESPN | **Blend (what the app shows)** |
+|---|---|---|---|---|
+| 2023 | 7.578 | 7.602 | 7.563 | **7.508** |
+| 2024 | 7.533 | 7.502 | 7.447 | **7.425** |
+| 2025 | 7.484 | 7.443 | 7.472 | **7.402** |
+| 2026 to date | 7.484 | 7.382 | 7.421 | **7.353** |
+
+- **The blend beats both sites in all four seasons, by a small margin** (about 0.5% better
+  than Sleeper and 0.9% better than ESPN over 2025–26). The RMSE gaps are outside the 95%
+  interval. On MAE it clearly beats ESPN, but the gap to Sleeper is within noise.
+- **Our model alone doesn't beat them.** It roughly ties the sites and trails both in 2026.
+  The gain comes from averaging three forecasts whose errors differ, and two of those are
+  the sites' own.
+- Full report: [`reports/benchmark.md`](reports/benchmark.md), from `scripts/benchmark.py`.
+
+### Our model against simple baselines (held-out 2025 season)
 
 The model was trained on 2018–2023, tuned on 2024, and evaluated **once** on 2025.
 
@@ -92,6 +122,7 @@ flowchart LR
     API --> SIM[Monte Carlo engine]
     SIM --> API
     API --> FE[React frontend]
+    MKT[Sleeper + ESPN<br/>projections] -->|ingest/market.py| PG
     CRON[Scheduled GitHub Actions job<br/>scripts/refresh.py] -.-> NFL
 ```
 
@@ -183,6 +214,26 @@ perturbation test covers these features ([context.py](src/ffproj/features/contex
 - **Conformal calibration:** out of sample the raw quantiles were slightly too narrow (77%
   coverage for a nominal 80%). Each quantile is shifted by the q-th quantile of its
   residuals on the 2024 validation season. 2025 coverage is 80.4%.
+
+### Blend
+- **Equal weights** on our model, Sleeper and ESPN. With three similar forecasts there is
+  little for fitted weights to gain, and equal ones can't overfit. The sites' projected stat
+  lines are scored with the same rules as ours ([market.py](src/ffproj/ingest/market.py),
+  [blend.py](src/ffproj/models/blend.py)).
+- Averaging works because the errors partly cancel. Our model adds usage trends; the sites
+  add news it can't see.
+
+### Draft room
+- **Projected season points come from draft position**, learned from how players drafted
+  around the same spot really scored in earlier seasons. Adding players' own past stats was
+  tested and didn't help.
+- **Advice is a Monte Carlo in a web worker**, so it costs the server nothing: for each
+  candidate, simulate the other teams' picks up to the end of the draft and compare the
+  final starting lineups.
+- **Backtest** on the real draft positions of 2022–2026: against drafting the same seat by
+  average draft position, +82 points a season in 8-team leagues (better in 4 of 5 seasons)
+  and +63 in 12-team leagues (5 of 5). Opponents are simulated, five seasons is a small
+  sample, and 2026 is scored to date. Report: [`reports/draft.md`](reports/draft.md).
 
 ### Simulation
 - **Sampling:** the 7 quantiles define a piecewise-linear inverse CDF, sampled with
@@ -277,6 +328,10 @@ an overall bucket shared by everyone ([ratelimit.py](src/ffproj/api/ratelimit.py
 - `e2e/mobile.spec.ts` runs on an emulated Pixel 7 and fails if any page scrolls sideways.
 
 ### Known limitations
+- The projections lean on Sleeper's and ESPN's public feeds. If one is missing for a player,
+  the average uses what's left.
+- The draft board's likely range held 73.5% of results in 2022–25, a bit under the 80% it
+  aims for.
 - The model predicts points *given the player plays*. Players listed Out or Doubtful (on the
   official report, or by Sleeper when the projections are refreshed) get no projection for
   the current week, and players on reserve get none until they're activated. A backup who is
@@ -315,12 +370,14 @@ cd frontend && npm install && npm run dev        # app on :5173
 
 ### Testing
 
-Three layers, each assuming the one below works:
+Four layers. Python unit tests cover 99% of the lines in `src/` and `scripts/`, and CI fails
+under 95%:
 
 | Layer | Command | What it covers |
 |---|---|---|
 | Unit | `pytest -m "not integration"` | Scoring on hand-checked examples, cleaning, the leakage test, per-format points and features, model routing, simulation determinism, league parsing, league keys and scoring-format detection, API with a fake service (league and format parameters, error statuses, Sleeper connect with a mocked API), projections stored per format, idempotent upserts, the advisor on a synthetic league (fixed seed, legal lineups and trades), chat with a fake LLM |
 | Integration | `pytest -m integration` | The real database, model files, Sleeper league and FastAPI app together: unique natural keys, every team playing each week is projected in every format, half PPR below full PPR for receivers and K/DEF equal across formats, sane quantiles, every endpoint on real data, every advisor recommendation legal on the real league, migrations up/down/up (on the test DB only) |
+| Frontend unit | `cd frontend && npm test` | Draft logic (legal picks, snake order, advice) and league settings |
 | End-to-end | `cd frontend && npm run e2e` | A real browser (installed Edge via Playwright) through every page: filters, search, start/sit, trade, playoff odds, theme, the Advisor (cards, copy button, chat, busy message), and switching and connecting leagues (demo, Sleeper username and links, a private ESPN league; Sleeper and ESPN mocked). Fails on any console error |
 
 `pytest` runs the first two; integration tests skip when the app database has no
@@ -386,6 +443,12 @@ containers.
 team, each judged by re-simulating the season, with a chat panel that explains them.
 
 ![Advisor](docs/screenshots/advisor.png)
+
+**Draft room:** advice for each pick, from simulating the rest of the draft.
+
+![Draft room](docs/screenshots/draft.png)
+
+![Accuracy](docs/screenshots/accuracy.png)
 
 | Player detail | Start / sit |
 |---|---|
