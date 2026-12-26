@@ -240,6 +240,20 @@ def test_benchmark_compares_on_equal_terms(trained, capsys):
     assert (shown["q10"] <= shown["q90"]).all()
 
 
+def test_correlation_report_scores_the_simulated_ranges(trained, capsys, monkeypatch):
+    # The script imports benchmark.py for its projections: point that at the made-up league.
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    import benchmark
+    monkeypatch.setattr(benchmark, "ProcessPoolExecutor", ThreadPoolExecutor)
+    monkeypatch.setattr(benchmark, "load_directory", lambda: None)
+    monkeypatch.setattr(benchmark, "load_market", lambda s, w: _market(trained, s, w))
+    monkeypatch.setattr(benchmark, "PROJECT_ROOT", trained.root)
+    monkeypatch.setattr(benchmark, "SEASONS", (2024, 2025))
+    run_script(trained, "correlation", SIMS=200)
+    text = (trained.root / "reports" / "correlation.md").read_text(encoding="utf-8")
+    assert "QB + top receiver" in text and "share explained" in text
+
+
 def test_refresh_runs_every_step_and_survives_a_failing_one(trained, caplog):
     ran = []
 

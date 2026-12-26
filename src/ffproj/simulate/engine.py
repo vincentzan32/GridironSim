@@ -4,8 +4,8 @@ Projections come in as a "book": {week: DataFrame indexed by player_id with colu
 position, mean, q0.05 ... q0.95}. Players missing from a week (bye, injured, unmodeled)
 score zero that week and are never started.
 
-Determinism: everything takes a `seed` and draws from one numpy Generator in a fixed order
-(players sorted by id, weeks ascending), so identical inputs give identical outputs.
+Determinism: everything takes a `seed`, and each player-week has its own random stream derived
+from it (simulate.noise), so identical inputs give identical outputs.
 """
 
 from dataclasses import dataclass
@@ -14,8 +14,9 @@ from functools import lru_cache
 import numpy as np
 import pandas as pd
 
-from ffproj.simulate.distributions import sample
+from ffproj.simulate.distributions import at_quantiles
 from ffproj.simulate.league import SLOT_ELIGIBILITY, League
+from ffproj.simulate.noise import Noise
 
 QCOLS = ["q0.05", "q0.10", "q0.25", "q0.50", "q0.75", "q0.90", "q0.95"]
 DEFAULT_SIMS = 10_000
@@ -35,25 +36,26 @@ class Draws:
 
 
 def draw_players(book: Book, player_ids: set[str], weeks: list[int], n_sims: int,
-                 rng: np.random.Generator) -> Draws:
+                 seed: int = 0) -> Draws:
     ids = sorted(player_ids)
+    noise = Noise(book, n_sims, seed)
     by_week = {}
     for w in weeks:
         proj = book.get(w, pd.DataFrame(columns=["mean", *QCOLS]))
         p = proj.reindex(ids)
-        s = sample(p[QCOLS].to_numpy(dtype=float), p["mean"].to_numpy(dtype=float), n_sims, rng)
+        u = np.array([noise(pid, w) for pid in ids]).reshape(len(ids), n_sims)
+        s = at_quantiles(p[QCOLS].to_numpy(dtype=float), p["mean"].to_numpy(dtype=float), u)
         by_week[w] = dict(zip(ids, s, strict=True))
     return Draws(by_week, n_sims)
 
 
 # --------------------------------------------------------------------------- start/sit
-def start_sit(proj_a: pd.Series, proj_b: pd.Series, n_sims: int = DEFAULT_SIMS,
+def start_sit(proj: pd.DataFrame, player_a: str, player_b: str, n_sims: int = DEFAULT_SIMS,
               seed: int = 0) -> dict:
-    """P(player A outscores player B) in one week. Ties split evenly so p_a + p_b = 1."""
-    rng = np.random.default_rng(seed)
-    q = np.vstack([proj_a[QCOLS].to_numpy(float), proj_b[QCOLS].to_numpy(float)])
-    m = np.array([proj_a["mean"], proj_b["mean"]], dtype=float)
-    a, b = sample(q, m, n_sims, rng)
+    """P(player A outscores player B) in one week, from that week's projections. Ties split
+    evenly so p_a + p_b = 1."""
+    draws = draw_players({0: proj}, {player_a, player_b}, [0], n_sims, seed)
+    a, b = draws.get(0, player_a), draws.get(0, player_b)
     p_a = float(np.mean(a > b) + 0.5 * np.mean(a == b))
     return {
         "p_a": p_a, "p_b": 1.0 - p_a, "n_sims": n_sims,
@@ -159,10 +161,9 @@ def playoff_odds(league: League, book: Book, n_sims: int = DEFAULT_SIMS, seed: i
     """Simulate the rest of the season: regular season -> seeds -> playoff bracket."""
     rosters = rosters or {t.team_id: t.player_ids for t in league.teams}
     sim_weeks = league.sim_weeks
-    rng = np.random.default_rng(seed)
     if draws is None:
         draws = draw_players(book, {p for r in rosters.values() for p in r}, sim_weeks, n_sims,
-                             rng)
+                             seed)
     scores = team_scores(rosters, book, draws, sim_weeks, league.slots,
                          league.unavailable_now)
     return season_odds(league, scores)
@@ -452,9 +453,8 @@ def evaluate_moves(league: League, book: Book, transfers=(), adds: dict | None =
     after = apply_moves(before, transfers, adds, drops)
     touched = sorted({t for _, src, dst in transfers for t in (src, dst)}
                      | set(adds or {}) | set(drops or {}))
-    rng = np.random.default_rng(seed)
     pool = {p for r in before.values() for p in r} | {p for r in after.values() for p in r}
-    draws = draw_players(book, pool, league.sim_weeks, n_sims, rng)
+    draws = draw_players(book, pool, league.sim_weeks, n_sims, seed)
     odds_before = playoff_odds(league, book, n_sims, seed, before, draws).set_index("team_id")
     odds_after = playoff_odds(league, book, n_sims, seed, after, draws).set_index("team_id")
 

@@ -128,10 +128,13 @@ def _design(rank: pd.Series) -> np.ndarray:
 
 def _spread(rank: np.ndarray, ratio: np.ndarray, n: int) -> tuple[np.ndarray, np.ndarray]:
     """10th and 90th percentile of actual / projected points at ranks 1..n, from players
-    drafted nearby: early picks bust far less often than late ones."""
+    drafted nearby: early picks bust far less often than late ones.
+
+    "weibull" is the sample quantile for predicting the *next* value: with a few dozen
+    neighbors the default one is too narrow (73% of results inside instead of 77%, 2022-25)."""
     near = [ratio[np.abs(rank - r) <= max(NEIGHBORS, r / 2)] for r in range(1, n + 1)]
-    return (np.array([np.quantile(x, 0.10) for x in near]),
-            np.array([np.quantile(x, 0.90) for x in near]))
+    return (np.array([np.quantile(x, 0.10, method="weibull") for x in near]),
+            np.array([np.quantile(x, 0.90, method="weibull") for x in near]))
 
 
 class RankCurve:

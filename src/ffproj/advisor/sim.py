@@ -3,8 +3,8 @@
 The advisor compares dozens of "what if" rosters (add this free agent, make this trade).
 `Evaluator` makes that cheap and fair:
 
-* Common random numbers. Each player's simulated outcomes are drawn from a generator
-  seeded by (seed, player, week), so a player scores exactly the same in every scenario,
+* Common random numbers. Each player's simulated outcomes come from a generator seeded by
+  (seed, player, week) (simulate.noise), so a player scores exactly the same in every scenario,
   and adding a free agent to the pool doesn't shift anyone else's draws. Differences between
   scenarios come from the roster change, not from simulation noise.
 * Caching. A team's simulated scores depend only on its roster, so they're cached by the
@@ -13,19 +13,13 @@ The advisor compares dozens of "what if" rosters (add this free agent, make this
   scores into playoff and title odds.
 """
 
-import zlib
-
 import numpy as np
 import pandas as pd
 
-from ffproj.simulate.distributions import sample
+from ffproj.simulate.distributions import at_quantiles
 from ffproj.simulate.engine import QCOLS, lineup_from_lookup, season_odds, week_lookup
 from ffproj.simulate.league import League
-
-
-def player_seed(seed: int, player_id: str, week: int) -> list[int]:
-    """Per-player, per-week seed material. crc32 is stable across runs (hash() isn't)."""
-    return [seed, zlib.crc32(player_id.encode()), week]
+from ffproj.simulate.noise import Noise
 
 
 class Evaluator:
@@ -38,6 +32,7 @@ class Evaluator:
         self.weeks = list(league.sim_weeks)
         self.lookups = {w: week_lookup(book[w]) if w in book else {} for w in self.weeks}
         self.base = {t.team_id: list(t.player_ids) for t in league.teams}
+        self.noise = Noise(book, n_sims, seed)
         self._draws: dict[tuple[str, int], np.ndarray] = {}
         self._scores: dict[frozenset, np.ndarray] = {}
         self._odds: dict[tuple, pd.DataFrame] = {}
@@ -52,10 +47,9 @@ class Evaluator:
                 self._draws[key] = np.zeros(self.n_sims)
             else:
                 row = proj.loc[player_id]
-                rng = np.random.default_rng(player_seed(self.seed, player_id, week))
                 q = row[QCOLS].to_numpy(dtype=float)[None, :]
-                self._draws[key] = sample(q, np.array([float(row["mean"])]), self.n_sims,
-                                          rng)[0]
+                self._draws[key] = at_quantiles(q, np.array([float(row["mean"])]),
+                                                self.noise(player_id, week)[None, :])[0]
         return self._draws[key]
 
     def lineup(self, roster: list[str], week: int) -> list[str]:
@@ -118,6 +112,7 @@ class Evaluator:
             base = parts[0][~parts[0].index.isin(changed)]
             book[w] = pd.concat([base, *parts[1:]]) if len(parts) > 1 else base
         ev = Evaluator(self.league, book, self.n_sims, self.seed)
+        ev.noise = self.noise  # same luck: a returning receiver doesn't change his QB's draws
         ev._draws = {k: v for k, v in self._draws.items() if k[0] not in changed}
         ev._scores = {k: v for k, v in self._scores.items() if not (k & changed)}
         ev._odds = {k: v for k, v in self._odds.items()

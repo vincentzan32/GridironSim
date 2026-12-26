@@ -47,16 +47,17 @@ def _proj(mean, spread=1.0, pos="WR"):
 
 
 def test_start_sit_deterministic_and_sums_to_one():
-    a, b = _proj(15), _proj(12)
-    r1 = start_sit(a, b, n_sims=5000, seed=7)
-    r2 = start_sit(a, b, n_sims=5000, seed=7)
+    week = pd.DataFrame({"a": _proj(15), "b": _proj(12)}).T
+    r1 = start_sit(week, "a", "b", n_sims=5000, seed=7)
+    r2 = start_sit(week, "a", "b", n_sims=5000, seed=7)
     assert r1 == r2
     assert r1["p_a"] + r1["p_b"] == pytest.approx(1.0)
     assert r1["p_a"] > 0.5
 
 
 def test_start_sit_identical_players_is_coin_flip():
-    r = start_sit(_proj(12), _proj(12), n_sims=20_000, seed=1)
+    week = pd.DataFrame({"a": _proj(12), "b": _proj(12)}).T
+    r = start_sit(week, "a", "b", n_sims=20_000, seed=1)
     assert r["p_a"] == pytest.approx(0.5, abs=0.02)
 
 
@@ -224,7 +225,7 @@ def test_team_score_includes_kicker_and_defense_draws():
     book = {14: pd.DataFrame([_proj(10, pos="WR"), _proj(8, pos="K"), _proj(6, pos="DEF")],
                              index=["wr1", "k1", "DET"])}
     rosters = {"1": ["wr1", "k1", "DET"]}
-    draws = draw_players(book, set(rosters["1"]), [14], 20_000, np.random.default_rng(0))
+    draws = draw_players(book, set(rosters["1"]), [14], 20_000, 0)
     pts = team_scores(rosters, book, draws, [14], {"WR": 1, "K": 1, "DEF": 1})["1"][0]
     assert pts.mean() == pytest.approx(24.0, abs=0.2)  # 10 + 8 + 6, no extra noise
 
@@ -279,9 +280,8 @@ def test_season_odds_from_scores_matches_playoff_odds():
     from ffproj.simulate.engine import draw_players, season_odds, team_scores
     league, book = _league()
     rosters = {t.team_id: t.player_ids for t in league.teams}
-    rng = np.random.default_rng(4)
     draws = draw_players(book, {p for r in rosters.values() for p in r}, league.sim_weeks,
-                         3000, rng)
+                         3000, 4)
     scores = team_scores(rosters, book, draws, league.sim_weeks, league.slots)
     direct = playoff_odds(league, book, 3000, 4, rosters, draws)
     pd.testing.assert_frame_equal(season_odds(league, scores), direct)

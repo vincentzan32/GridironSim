@@ -38,16 +38,19 @@ def implied_mean(q: np.ndarray) -> np.ndarray:
 
 def sample(q: np.ndarray, mean: np.ndarray | None, n_sims: int,
            rng: np.random.Generator) -> np.ndarray:
-    """Draw (n_players, n_sims) outcomes. Rows of zeros for players with NaN projections."""
+    """Draw (n_players, n_sims) independent outcomes."""
+    return at_quantiles(q, mean, rng.random((np.atleast_2d(q).shape[0], n_sims)))
+
+
+def at_quantiles(q: np.ndarray, mean: np.ndarray | None, u: np.ndarray) -> np.ndarray:
+    """Points at quantile levels u, shape (n_players, n_sims). Rows of zeros for players with
+    NaN projections."""
     q = np.atleast_2d(np.asarray(q, dtype=float))
-    n = q.shape[0]
-    out = np.zeros((n, n_sims))
+    out = np.zeros(u.shape)
     ok = ~np.isnan(q).any(axis=1)
     if not ok.any():
-        # Still consume randomness so results don't depend on which players lack projections.
-        rng.random((n, n_sims))
         return out
-    u = rng.random((n, n_sims))[ok]
+    u = u[ok]
     levels, values = _knots(np.sort(q[ok], axis=1))
     # For each u find its segment, then interpolate linearly within it.
     idx = np.clip(np.searchsorted(levels, u, side="right") - 1, 0, len(levels) - 2)

@@ -239,6 +239,12 @@ perturbation test covers these features ([context.py](src/ffproj/features/contex
 - **Sampling:** the 7 quantiles define a piecewise-linear inverse CDF, sampled with
   `u ~ U(0,1)` (inverse-transform sampling). Each player's distribution is shifted so its
   mean equals the mean projection, so simulated expected points match the displayed number.
+- **Teammates and opponents are correlated.** A QB's luck is built from his receivers' and top
+  back's luck plus some of his own, and a defense's from the opposing QB's and back's (a
+  Gaussian copula written as a regression, [noise.py](src/ffproj/simulate/noise.py)). For a
+  QB with two of his receivers, the simulated 80% range used to hold 67% of results; now it
+  holds 76% ([`reports/correlation.md`](reports/correlation.md)). A player's own weeks showed
+  no correlation, so they stay independent.
 - **Lineups are chosen by projection, then scored by sampled outcomes.** Choosing the best
   lineup after seeing the outcomes would be hindsight and would inflate every team.
 - **Trades use common random numbers:** before and after share the same player draws, so
@@ -330,7 +336,7 @@ an overall bucket shared by everyone ([ratelimit.py](src/ffproj/api/ratelimit.py
 ### Known limitations
 - The projections lean on Sleeper's and ESPN's public feeds. If one is missing for a player,
   the average uses what's left.
-- The draft board's likely range held 73.5% of results in 2022–25, a bit under the 80% it
+- The draft board's likely range held 77% of results in 2022–25, a bit under the 80% it
   aims for.
 - The model predicts points *given the player plays*. Players listed Out or Doubtful (on the
   official report, or by Sleeper when the projections are refreshed) get no projection for
@@ -341,8 +347,8 @@ an overall bucket shared by everyone ([ratelimit.py](src/ffproj/api/ratelimit.py
 - The three format models are trained independently, so the gap between a player's
   full-PPR and half-PPR projections is close to, but not exactly, half the player's expected
   catches.
-- Players are simulated independently. Same-team correlation (a QB and his WR) and
-  game-script effects aren't modeled.
+- Correlation is modeled for QBs and defenses only. Smaller links (the two QBs in a
+  shootout, a kicker and his defense) are left out.
 - Kicker and defense points are computed from nflverse box scores and checked against
   Sleeper's own stats: kickers match almost exactly, and 90% of defense-weeks match exactly
   (98% within a point). The gap is special-teams fumble recoveries, which the league scores

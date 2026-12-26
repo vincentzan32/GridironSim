@@ -169,7 +169,7 @@ def start_sit(a: str, b: str, week: int | None = None,
     for pid in (a, b):
         if pid not in proj.index:
             raise HTTPException(404, f"player {pid} has no projection for week {w} (bye/out?)")
-    r = sim.start_sit(proj.loc[a], proj.loc[b], n_sims=n_sims, seed=0)
+    r = sim.start_sit(proj, a, b, n_sims=n_sims, seed=0)
     return {"week": w, "a": svc.to_projection(a, proj.loc[a], season, w),
             "b": svc.to_projection(b, proj.loc[b], season, w),
             "p_a": r["p_a"], "p_b": r["p_b"], "a_range": r["a"], "b_range": r["b"],

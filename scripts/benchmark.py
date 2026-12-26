@@ -19,6 +19,7 @@ from datetime import date
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
+from sqlalchemy import Engine
 
 from ffproj.config import FORMAT_LABELS, PROJECT_ROOT, REPORTS_DIR, features_path
 from ffproj.db.session import get_engine
@@ -77,6 +78,21 @@ def bootstrap(d: pd.DataFrame, ours: str, theirs: str, n: int = 4000, seed: int 
     out = {"rmse": np.sqrt(t[:, 0] / t[:, 4]) - np.sqrt(t[:, 1] / t[:, 4]),
            "mae": (t[:, 2] - t[:, 3]) / t[:, 4]}
     return {k: (float(v.mean()), *np.percentile(v, [2.5, 97.5])) for k, v in out.items()}
+
+
+def blended(engine: Engine, seasons: list[int] | tuple[int, ...], others: bool = False
+            ) -> pd.DataFrame:
+    """Walk-forward projections for `seasons`, ours and the blend, in full PPR (`fmt` = "ppr").
+    `others` adds the other scoring formats for the seasons shown on the site."""
+    players = pd.read_sql("select * from players", engine)
+    raw = pd.concat([load_market(s, list(range(1, 19))) for s in seasons])
+    market = match_players(raw, players, load_directory())
+    jobs = [("ppr", s) for s in seasons]
+    if others:
+        jobs += [(f, s) for f in FORMAT_LABELS if f != "ppr" for s in seasons if s in SHOWN]
+    with ProcessPoolExecutor(WORKERS) as pool:
+        preds = pd.concat(pool.map(walk_forward, jobs), ignore_index=True)
+    return pd.concat([add_sources(g, market, f) for f, g in preds.groupby("fmt")])
 
 
 def report(d: pd.DataFrame) -> str:
@@ -143,20 +159,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seasons", type=int, nargs="+", default=list(SEASONS))
     args = parser.parse_args()
-    players = pd.read_sql("select * from players", get_engine())
-    raw = pd.concat([load_market(s, list(range(1, 19))) for s in args.seasons])
-    market = match_players(raw, players, load_directory())
-
-    jobs = [("ppr", s) for s in args.seasons]
-    jobs += [(f, s) for f in FORMAT_LABELS if f != "ppr" for s in args.seasons if s in SHOWN]
-    with ProcessPoolExecutor(WORKERS) as pool:
-        preds = pd.concat(pool.map(walk_forward, jobs), ignore_index=True)
-
-    frames = {f: add_sources(g, market, f) for f, g in preds.groupby("fmt")}
+    d = blended(get_engine(), args.seasons, others=True)
     REPORTS_DIR.mkdir(exist_ok=True)
-    (REPORTS_DIR / "benchmark.md").write_text(report(frames["ppr"]), encoding="utf-8")
-    shown = pd.concat(frames.values())
-    shown = shown[shown["season"].isin(SHOWN)].rename(
+    (REPORTS_DIR / "benchmark.md").write_text(report(d[d["fmt"] == "ppr"]), encoding="utf-8")
+    shown = d[d["season"].isin(SHOWN)].rename(
         columns={"fmt": "scoring", "q0.10": "q10", "q0.90": "q90"})
     shown[[*KEY, "scoring", "mean", "q10", "q90"]].round(2).to_parquet(
         PROJECT_ROOT / "model_artifacts" / "backtest.parquet", index=False)
