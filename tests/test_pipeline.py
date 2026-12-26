@@ -1,0 +1,310 @@
+"""The whole pipeline on a made-up league, in the test database and temporary folders:
+ingest -> features -> train -> predict -> refresh -> benchmark, each through its real script."""
+
+import json
+import runpy
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from ffproj import config
+from ffproj.db.models import Base
+from ffproj.ingest import nflverse
+from ffproj.ingest.clean import EXPECTED_COLUMNS, KICK_STAT_COLUMNS, PLAYER_WEEK_STAT_COLUMNS
+from ffproj.ingest.market import COLUMNS
+from ffproj.models import draft, predict
+from ffproj.models.train import OFFENSE_PARAMS
+
+pytestmark = pytest.mark.db
+SCRIPTS = Path(config.PROJECT_ROOT) / "scripts"
+TEAMS = ["DET", "GB", "MIN", "CHI", "KC", "LV", "DEN", "LAC"]
+ROSTER = [("QB", 18), ("RB", 14), ("RB", 8), ("WR", 15), ("WR", 9), ("TE", 8), ("K", 8), ("LB", 0)]
+SEASONS, WEEKS, NOW = range(2021, 2027), 6, (2026, 5)  # weeks 5 and 6 of 2026 are to come
+
+
+class Polars:
+    def __init__(self, df):
+        self.df = df
+
+    def to_pandas(self):
+        return self.df
+
+
+def make_raw(seed=0) -> dict[str, pd.DataFrame]:
+    """Raw nflverse-shaped tables for 8 teams with 8 players each."""
+    rng = np.random.default_rng(seed)
+    games, stats, rosters, snaps, opp = [], [], [], [], []
+    people = [(f"00-{t}{i}", t, pos, mean) for t in TEAMS for i, (pos, mean) in enumerate(ROSTER)]
+    for season in SEASONS:
+        for week in range(1, WEEKS + 1):
+            played = (season, week) < NOW
+            order = TEAMS[:1] + TEAMS[1:][week:] + TEAMS[1:][:week]  # everyone plays, new foes
+            foe = {}
+            for home, away in zip(order[:4], order[4:], strict=True):
+                gid = f"{season}_{week:02d}_{away}_{home}"
+                foe[home], foe[away] = (away, gid), (home, gid)
+                games.append(dict(
+                    game_id=gid, season=season, week=week, game_type="REG", gametime="13:00",
+                    gameday=f"{season}-09-{week * 4:02d}", home_team=home, away_team=away,
+                    home_score=float(rng.integers(3, 40)) if played else None,
+                    away_score=float(rng.integers(3, 40)) if played else None, home_rest=7,
+                    away_rest=7, spread_line=float(rng.integers(-7, 8)),
+                    total_line=float(rng.integers(38, 52)), div_game=0, roof="dome"))
+            for pid, team, pos, mean in people:
+                name = f"Player {pid[3:]}"
+                rosters.append(dict(
+                    gsis_id=pid, season=season, week=week, game_type="REG", team=team,
+                    position=pos, status="ACT", full_name=name, birth_date="1998-01-01",
+                    pfr_id=f"pfr{pid}", espn_id=f"e{pid}", sleeper_id=f"s{pid}"))
+                if not played:
+                    continue
+                row = dict.fromkeys([*PLAYER_WEEK_STAT_COLUMNS, *KICK_STAT_COLUMNS], 0.0)
+                yards = max(0.0, rng.normal(mean, mean / 2 + 0.1)) * 5
+                if pos in ("RB", "WR", "TE"):
+                    row |= dict(receptions=yards // 12, targets=yards // 9, carries=yards // 8,
+                                receiving_yards=yards, rushing_yards=yards / 2, target_share=0.2)
+                elif pos == "QB":
+                    row |= dict(attempts=30.0, completions=20.0, passing_yards=yards * 3,
+                                passing_tds=float(rng.integers(0, 4)))
+                elif pos == "K":
+                    row |= dict(fg_att=2.0, fg_made_30_39=float(rng.integers(0, 3)), pat_made=2.0)
+                opponent, gid = foe[team]
+                stats.append(row | dict(
+                    player_id=pid, player_name=name, player_display_name=name, position=pos,
+                    season=season, week=week, season_type="REG", game_id=gid, team=team,
+                    opponent_team=opponent, fantasy_points_ppr=1.0,
+                    def_sacks=float(rng.integers(0, 5)) if pos == "LB" else 0.0))
+                snaps.append(dict(
+                    pfr_player_id=f"pfr{pid}", position=pos, game_id=gid, season=season,
+                    week=week, game_type="REG", team=team, offense_snaps=50.0,
+                    offense_pct=float(rng.uniform(0.4, 1))))
+                opp.append(dict(player_id=pid, game_id=gid, season=season)
+                           | {c: float(mean) for c in EXPECTED_COLUMNS.values()})
+    injuries = pd.DataFrame([dict(
+        gsis_id="00-DET3", season=s, week=2, game_type="REG", report_status="Questionable",
+        practice_status="Limited Participation in Practice") for s in SEASONS])
+    directory = pd.DataFrame([dict(
+        gsis_id=p, display_name=f"Player {p[3:]}", position=pos, birth_date="1998-01-01",
+        pfr_id=f"pfr{p}", espn_id=f"e{p}") for p, _, pos, _ in people])
+    return {"schedules": pd.DataFrame(games), "player_stats": pd.DataFrame(stats),
+            "rosters_weekly": pd.DataFrame(rosters), "snap_counts": pd.DataFrame(snaps),
+            "ff_opportunity": pd.DataFrame(opp), "injuries": injuries, "players": directory}
+
+
+@pytest.fixture(scope="module")
+def world(tmp_path_factory):
+    """Everything redirected: the test database, temporary folders, made-up downloads."""
+    from sqlalchemy import create_engine, text
+
+    from ffproj.db.session import normalize_db_url
+    engine = create_engine(normalize_db_url(config.get_settings().test_database_url))
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("select 1"))
+    except Exception:
+        pytest.skip("test database not available")
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+    raw, root = make_raw(), tmp_path_factory.mktemp("project")
+    mp = pytest.MonkeyPatch()
+    mp.setattr(config, "ARTIFACTS_DIR", root / "artifacts")
+    mp.setattr(config, "REPORTS_DIR", root / "reports")
+    mp.setattr(config, "PROJECT_ROOT", root)
+    mp.setattr(nflverse, "RAW_DIR", root / "raw")
+    mp.setattr(predict, "PRODUCTION_DIR", root / "model_artifacts" / "current")
+    mp.setattr("ffproj.db.session.get_engine", lambda: engine)
+    mp.setattr(predict, "load_directory", lambda: pd.DataFrame({
+        "sleeper_id": ["s00-GB3"], "injury_status": ["IR"]}))
+    mp.setattr(nflverse.nfl, "get_current_season", lambda: 2026)
+    mp.setattr(nflverse.nfl, "load_players", lambda: Polars(raw["players"]))
+    for name in nflverse._LOADERS:
+        mp.setitem(nflverse._LOADERS, name, lambda seasons, name=name: Polars(
+            raw[name][raw[name]["season"].isin(seasons)].reset_index(drop=True)))
+    # Tiny data needs few trees, and few threads.
+    mp.setitem(OFFENSE_PARAMS, "num_threads", 2)
+    yield SimpleNamespace(engine=engine, raw=raw, root=root, mp=mp)
+    mp.undo()
+    Base.metadata.drop_all(engine)
+    engine.dispose()
+
+
+def run_script(world, name, *args, **patches):
+    """Run a script's main() with arguments, as the command line would."""
+    space = runpy.run_path(str(SCRIPTS / f"{name}.py"), run_name=name)
+    main = space["main"]
+    main.__globals__.update(patches)
+    world.mp.setattr(sys, "argv", [name, *map(str, args)])
+    main()
+    return main.__globals__
+
+
+def table(world, name):
+    return pd.read_sql(f"select * from {name}", world.engine)
+
+
+@pytest.fixture(scope="module")
+def ingested(world):
+    run_script(world, "ingest", "--seasons", *SEASONS)
+    return world
+
+
+@pytest.fixture(scope="module")
+def trained(ingested):
+    """Models for two scoring formats plus kickers and defenses, from the real training script."""
+    run_script(ingested, "build_features")
+    formats = {"ppr": 1.0, "half": 0.5}
+    (ingested.root / "model_artifacts" / "current").mkdir(parents=True)
+    run_script(ingested, "train", SCORING_FORMATS=formats)
+    return ingested
+
+
+def test_ingest_stores_every_table_once(ingested):
+    pw = table(ingested, "player_weeks")
+    # 34 played weeks x 8 teams x (7 scoring players + a defense)
+    assert len(pw) == 34 * 8 * 8
+    assert set(pw["position"]) == {"QB", "RB", "WR", "TE", "K", "DEF"}
+    assert pw.loc[pw["position"] == "WR", "x_points"].notna().all()
+    assert len(table(ingested, "games")) == 6 * 6 * 4
+    assert (table(ingested, "injury_reports")["injury_report"] == 1).all()
+    assert (ingested.root / "artifacts" / "scoring_mismatches.csv").exists()
+    run_script(ingested, "ingest", "--seasons", 2026, "--refresh-current")
+    assert len(table(ingested, "player_weeks")) == len(pw)  # safe to run again
+
+
+def test_training_writes_models_and_an_honest_report(trained):
+    current = trained.root / "model_artifacts" / "current"
+    version = json.loads((current / "version.json").read_text())
+    assert version["trained_through"] == "2026 wk 4" and set(version["formats"]) == {"ppr", "half"}
+    assert predict.available_formats() == ["ppr", "half"]
+    report = (trained.root / "reports" / "backtest.md").read_text(encoding="utf-8")
+    for part in ("Test season 2025", "Kickers and team defenses", "half PPR", "Last-3 avg"):
+        assert part in report
+    assert (trained.root / "reports" / "calibration.png").exists()
+
+
+def test_predict_projects_the_weeks_to_come(trained, capsys):
+    trained.mp.setattr(predict.run, "__defaults__", (None, None, WEEKS, None))
+    run_script(trained, "predict")
+    assert "Top projections (ppr), week 5" in capsys.readouterr().out
+    p = table(trained, "projections")
+    assert set(p["week"]) == {5, 6} and set(p["scoring"]) == {"ppr", "half"}
+    wk5 = p[(p["week"] == 5) & (p["scoring"] == "ppr")].set_index("player_id")
+    assert {"DET", "00-DET0", "00-DET6"} <= set(wk5.index)  # defense, QB, kicker
+    assert "00-GB3" not in wk5.index                        # Sleeper has him on injured reserve
+    assert wk5.loc["00-DET3", "mean"] > wk5.loc["00-DET4", "mean"]  # the better receiver
+    q = pd.DataFrame(wk5["quantiles"].tolist())
+    assert (q.diff(axis=1).iloc[:, 1:] >= 0).all().all()
+    # A past week can be projected too, one week at a time.
+    tables = predict.load_tables(trained.engine)
+    model, _ = predict.load_production_model("ppr")
+    past = predict.project_week(tables, 2025, 3, model)
+    assert set(past["week"]) == {3} and past["mean"].notna().all()
+    assert predict.project_weeks(tables, 2026, [7], model)[7].empty  # no games that week
+    assert predict.save_projections(trained.engine, {7: pd.DataFrame()}, 2026, "v") == 0
+
+
+def test_an_unreachable_sleeper_directory_is_not_fatal(world, monkeypatch):
+    monkeypatch.setattr(predict, "load_directory", lambda: 1 / 0)
+    assert predict._sleeper_directory() is None
+
+
+def _market(world, season, weeks, refresh=False):
+    """Both sites, each close to the truth with its own errors."""
+    pw = table(world, "player_weeks")
+    pw = pw[(pw["season"] == season) & pw["week"].isin(weeks)
+            & pw["position"].isin(["QB", "RB", "WR", "TE"])]
+    rng = np.random.default_rng(season)
+    frames = [pd.DataFrame({
+        "source": s, "source_id": s[0] + pw["player_id"], "position": pw["position"],
+        "team": pw["team"], "season": season, "week": pw["week"], "receptions": pw["receptions"],
+        "points": pw["fantasy_points_ppr"] * 0.5 + rng.normal(6, 3, len(pw))})
+        for s in ("sleeper", "espn")]
+    return pd.concat(frames)[COLUMNS]
+
+
+def test_benchmark_compares_on_equal_terms(trained, capsys):
+    run_script(trained, "benchmark", "--seasons", 2025, 2026,
+               ProcessPoolExecutor=ThreadPoolExecutor, load_directory=lambda: None,
+               load_market=lambda s, w: _market(trained, s, w),
+               FORMAT_LABELS={"ppr": "full PPR", "half": "half PPR"},
+               os=SimpleNamespace(cpu_count=lambda: 4))  # one thread per fit
+    text = (trained.root / "reports" / "benchmark.md").read_text(encoding="utf-8")
+    assert "vs Sleeper, RMSE" in text and "Our model alone" in text
+    shown = pd.read_parquet(trained.root / "model_artifacts" / "backtest.parquet")
+    assert set(shown["scoring"]) == {"ppr", "half"} and set(shown["season"]) == {2025, 2026}
+    assert (shown["q10"] <= shown["q90"]).all()
+
+
+def test_refresh_runs_every_step_and_survives_a_failing_one(trained, caplog):
+    ran = []
+
+    def sync(engine, season, week, directory):
+        ran.append(("market", season, week))
+        raise RuntimeError("Sleeper is down")
+
+    space = run_script(
+        trained, "refresh", "--retrain", load_directory=lambda: None, sync_market=sync,
+        subprocess=SimpleNamespace(run=lambda cmd, check: ran.append(
+            (Path(cmd[1]).name, *cmd[2:]))),
+        run_predictions=lambda e: {"ppr": {5: [1, 2]}},
+        build_board=lambda e, season: ran.append(("board", season)) or 3,
+        BACKTEST=trained.root / "model_artifacts" / "backtest.parquet")
+    assert ran == [("ingest.py", "--seasons", "2026", "--refresh-current"),
+                   ("build_features.py",), ("train.py",), ("market", 2026, 5), ("board", 2027)]
+    assert "continuing without it" in caplog.text
+
+    store, path = space["store_backtest"], trained.root / "model_artifacts" / "backtest.parquet"
+    n = len(pd.read_parquet(path))
+    from sqlalchemy import text
+    with trained.engine.begin() as conn:
+        conn.execute(text("delete from backtest_projections"))
+    assert store(trained.engine, path) == n == len(table(trained, "backtest_projections"))
+    assert store(trained.engine, path) == 0  # already there
+    assert store(trained.engine, trained.root / "missing.parquet") == 0
+    # History is loaded in full once, when past seasons have no expected points yet.
+    assert not space["needs_backfill"](trained.engine)
+    with trained.engine.begin() as conn:
+        conn.execute(text("update player_weeks set x_points = null where season < 2026"))
+    assert space["needs_backfill"](trained.engine)
+
+
+def test_draft_backtest_reports_the_edge_over_adp(trained, monkeypatch):
+    adp = pd.DataFrame([dict(season=s, sleeper_id=f"s00-{t}{i}", name="x", position=pos, team=t,
+                             ppr=100 - mean * 5 + j / 10, half=1.0, std=1.0)
+                        for s in SEASONS for j, t in enumerate(TEAMS)
+                        for i, (pos, mean) in enumerate(ROSTER) if pos != "LB"])
+    path = trained.root / "adp.csv"
+    adp.to_csv(path, index=False)
+    sent = {}
+
+    def replay(pool_file, teams, repeats):  # stands in for the TypeScript engine
+        sent.update(json.loads(pool_file.read_text()))
+        return pd.DataFrame([dict(season=s, slot=1, rep=0, mode=m, mine=v, others=1000, rank=r)
+                             for s in (2025, 2026) for m, v, r in (("advice", 1100, 1),
+                                                                   ("adp", 1040, 3))])
+
+    run_script(trained, "draft_backtest", "--teams", 8, "--repeats", 1, ADP_HISTORY=path,
+               SEASONS=range(2025, 2027), replay=replay)
+    text = (trained.root / "reports" / "draft.md").read_text(encoding="utf-8")
+    assert "+60 points a season" in text and "better in 2 of 2 seasons" in text
+    assert set(sent) == {"2025", "2026"}
+    best = min(sent["2026"], key=lambda p: p["adp"])
+    assert best["position"] == "QB" and best["points"] > draft.MIN_POINTS and "actual" in best
+
+
+def test_draft_replay_reads_the_engines_output(world, tmp_path):
+    space = runpy.run_path(str(SCRIPTS / "draft_backtest.py"), run_name="draft_backtest")
+    seen = []
+
+    def run(cmd, **kw):
+        seen.append(cmd)
+        return SimpleNamespace(stdout='{"season": "2025", "mine": 1}\n')
+
+    space["replay"].__globals__["subprocess"] = SimpleNamespace(run=run)
+    out = space["replay"](tmp_path / "pools.json", 8, 2)
+    assert len(out) == space["SHARDS"] == len(seen) and seen[0][3:5] == ["8", "2"]
