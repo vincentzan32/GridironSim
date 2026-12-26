@@ -118,12 +118,22 @@ test('playoff odds table covers every team and the probabilities add up', async 
   await expect(page.getByRole('heading', { name: 'Playoff odds' })).toBeVisible()
   const table = page.locator('table').first()
   await expect(table.locator('tbody tr')).toHaveCount(8, { timeout: 45_000 })
-  // Column 4 is "make playoffs": the shares must sum to the number of playoff spots (6).
-  const cells = await table.locator('tbody tr').evaluateAll((trs) =>
-    trs.map((tr) => tr.querySelectorAll('td')[3]?.textContent ?? ''))
-  const total = cells.map((c) => parseFloat(c.replace(/[^\d.]/g, ''))).reduce((s, v) => s + v, 0)
-  expect(Math.abs(total - 600)).toBeLessThan(3)  // rounding of displayed percents
-  await expect(page.getByText('Final seed distribution')).toBeVisible()
+  const total = async (header: string) => {
+    const i = (await table.locator('th').allTextContents()).findIndex((h) => h.trim() === header)
+    const cells = await table.locator('tbody tr').evaluateAll((trs, i) =>
+      trs.map((tr) => tr.querySelectorAll('td')[i]?.textContent ?? ''), i)
+    return cells.map((c) => parseFloat(c.replace(/[^\d.]/g, ''))).reduce((s, v) => s + v, 0)
+  }
+  // Within rounding of the displayed percents: one champion, and six playoff spots.
+  expect(Math.abs(await total('Win title') - 100)).toBeLessThan(5)
+  const bracket = page.getByRole('region', { name: 'Playoff bracket' })
+  if (await bracket.isVisible()) { // the regular season is over: a bracket instead of seeds
+    expect(await bracket.getByTestId('bracket-game').count()).toBeGreaterThan(2)
+    await expect(bracket.getByText('Final', { exact: true })).toBeVisible()
+  } else {
+    expect(Math.abs(await total('Make playoffs') - 600)).toBeLessThan(5)
+    await expect(page.getByText('Final seed distribution')).toBeVisible()
+  }
 })
 
 test('a rate-limited request says how long to wait', async ({ page }) => {
@@ -175,4 +185,68 @@ test('leaderboard shows who rosters each player and filters by owner', async ({ 
   await first.click()
   await expect(page.getByRole('heading', { name })).toBeVisible()
   await expect(page.getByTestId('owner-tag')).toHaveText('Your team')
+})
+
+test('every page is on the same week', async ({ page }) => {
+  const meta = await (await page.request.get('/api/meta')).json()
+  const league = await (await page.request.get('/api/league')).json()
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: `Week ${meta.next_week} projections` })).toBeVisible()
+  // Sleeper turns the week over on its own clock, so allow a day of difference, not a stale site.
+  expect(Math.abs(meta.next_week - league.current_week)).toBeLessThanOrEqual(1)
+})
+
+test('a player page shows stats next to what everyone projected', async ({ page }) => {
+  await page.goto('/player/00-0036900')
+  const log = page.getByRole('region', { name: 'Game log' })
+  for (const h of ['Points', 'Ours', 'Sleeper', 'ESPN', 'Tgt']) {
+    await expect(log.getByRole('columnheader', { name: h, exact: true })).toBeVisible()
+  }
+  await expect(page.getByRole('img', { name: 'Points scored and projected, by week' })).toBeVisible()
+  await page.getByLabel('Stats season').selectOption({ index: 1 })
+  await expect(page.getByRole('heading', { name: /^\d{4} season$/ })).toHaveText(
+    `${await page.getByLabel('Stats season').inputValue()} season`)
+})
+
+test('accuracy page compares the three sources', async ({ page }) => {
+  await page.goto('/accuracy')
+  const table = page.locator('table')
+  await expect(table.locator('tbody tr')).toHaveCount(4)
+  await expect(page.getByRole('img', { name: /error by week/ })).toBeVisible()
+  const before = await table.textContent()
+  await page.getByRole('tab', { name: 'Big misses' }).click()
+  await expect(table).not.toHaveText(before!)
+})
+
+test('mock draft: advice, picks, undo, and it survives a reload', async ({ page }) => {
+  await page.goto('/draft')
+  await page.getByLabel('Your draft spot').selectOption('3')
+  await page.getByRole('button', { name: 'Start drafting' }).click()
+  const status = page.getByTestId('draft-status')
+  await expect(status).toContainText('pick 3')       // two computer teams went first
+  const advice = page.getByTestId('advice')
+  await expect(advice).toHaveCount(3)
+  const name = (await advice.first().locator('.font-semibold').first().textContent())!.trim()
+  await advice.first().getByRole('button', { name: 'Draft' }).click()
+  await expect(status).toContainText('Round 2')
+  const team = page.getByRole('region', { name: 'Your team' })
+  await expect(team).toContainText(name)
+  await page.reload()
+  await expect(team).toContainText(name)
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(status).toContainText('pick 3')
+  await expect(team).not.toContainText(name)
+})
+
+test('real draft: you enter every pick, and advice comes on your turn', async ({ page }) => {
+  await page.goto('/draft')
+  await page.getByRole('tab', { name: 'Real draft' }).click()
+  await page.getByLabel('Teams').selectOption('2')
+  await page.getByLabel('Your draft spot').selectOption('2')
+  await page.getByRole('button', { name: 'Start drafting' }).click()
+  await expect(page.getByTestId('draft-status')).toContainText('Team 1 is picking')
+  await expect(page.getByTestId('advice')).toHaveCount(0)
+  await page.getByRole('button', { name: /^Mark taken/ }).first().click()
+  await expect(page.getByTestId('draft-status')).toContainText('on the clock')
+  await expect(page.getByTestId('advice').first()).toBeVisible()
 })

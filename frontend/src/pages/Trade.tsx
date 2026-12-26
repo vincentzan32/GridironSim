@@ -52,6 +52,9 @@ export default function Trade() {
       {league.data.notes.map((n) => (
         <p key={n} className="card mb-3 px-4 py-2.5 text-sm" role="note"><span className="muted">Note:</span> {n}</p>
       ))}
+      {!league.data.trades_open && (
+        <p className="card mb-3 px-4 py-2.5 text-sm" role="note"><span className="muted">Note:</span> your league's trade deadline has passed. You can still see what a trade would have done.</p>
+      )}
       <div className="grid gap-5 md:grid-cols-2">
         <TeamPicker label="Team A" color="var(--series-1)" teams={teams} value={ta} exclude={tb}
           onChange={(v) => { setTa(v); setResult(null) }} team={teamA} selected={give[ta]} onToggle={(pid) => toggle(ta, pid)} />
@@ -78,7 +81,7 @@ export default function Trade() {
       </div>
 
       {err && <div className="mt-5"><ErrorBox error={err} /></div>}
-      {busy && !result && <div className="mt-5"><Loading label="Simulating 10,000 seasons, twice…" rows={3} /></div>}
+      {busy && !result && <div className="mt-5"><Loading label="Simulating the rest of the season, twice…" rows={3} /></div>}
       {result && (
         <div className="fade-up mt-6">
           <h2 className="mb-3 text-lg font-bold tracking-tight">Result</h2>
@@ -94,7 +97,7 @@ export default function Trade() {
       {!ta && !tb && !result && (
         <div className="mt-6">
           <EmptyState icon={<Icon.swap />} title="Will this trade help you?">
-            The evaluator plays out the rest of your league's season 10,000 times with and without the trade, and shows how each
+            The evaluator plays out the rest of your league's season thousands of times with and without the trade, and shows how each
             team's points, playoff odds and title odds change.
           </EmptyState>
         </div>
