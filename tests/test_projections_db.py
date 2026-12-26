@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 
 from ffproj.api.service import Service
-from ffproj.db.models import PlayerWeek
+from ffproj.db.models import Game, PlayerWeek
 from ffproj.db.upsert import upsert_df
 from ffproj.models.predict import load_book, save_projections
 
@@ -55,3 +55,25 @@ def test_recent_games_and_form_in_each_format(db_engine):
     assert svc.recent_games("k1", scoring="std")[0]["points"] == 9.0  # no catches
     form = svc.form(2026, "half").set_index("player_id")
     assert form.loc["p1", "ppg"] == pytest.approx(13.0)
+
+
+def test_app_moves_on_when_a_week_is_finished(db_engine):
+    """Finished weeks stay stored as a record, but aren't "next week" any more."""
+    save_projections(db_engine, _book(15.0, weeks=(14, 15, 16)), 2026, "v1", "ppr")
+
+    def games(scores):
+        upsert_df(db_engine, Game.__table__, pd.DataFrame({
+            "game_id": [f"g{i}" for i in range(4)], "season": 2026, "week": [14, 15, 15, 16],
+            "game_type": "REG", "home_team": "DET", "away_team": "GB", "home_score": scores}),
+            ["game_id"])
+
+    svc = Service(db_engine)
+    games([20, None, None, None])
+    assert svc.projection_status()[1] == [15, 16] and svc.week_or_next(None)[1] == 15
+    games([20, 17, None, None])  # Thursday's game is done, Sunday's isn't
+    assert svc.week_or_next(None)[1] == 15
+    games([20, 17, 31, None])
+    assert svc.week_or_next(None)[1] == 16
+    games([20, 17, 31, 10])  # season over
+    assert svc.projection_status()[1] == [16]
+    assert set(load_book(db_engine, 2026, [14], "ppr")[14].index) == {"p1"}  # still stored

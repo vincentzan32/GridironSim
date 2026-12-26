@@ -3,6 +3,9 @@
 ML-powered fantasy football projections with Monte Carlo start/sit, trade, and playoff-odds
 simulation. Built for an 8-team full-PPR Sleeper league, and anyone can connect their own
 Sleeper or public ESPN league from the browser, in full-PPR, half-PPR or standard scoring.
+League shape comes from the platform: any number of teams, any playoff size, lineup slots
+(superflex, extra flexes, K/DEF), one- or two-week playoff rounds, re-seeding and median
+scoring.
 
 **Live app:** https://gridironsim.vercel.app
 
@@ -10,15 +13,23 @@ Sleeper or public ESPN league from the browser, in full-PPR, half-PPR or standar
 
 ## What it does
 
-- **Projects every player's weekly fantasy points**, kickers and team defenses included,
-  with LightGBM models trained on 2018–2025 NFL data, and a **calibrated range**
-  (5th–95th percentile) for each projection.
+- **Projects every player's weekly fantasy points**, kickers and team defenses included, by
+  averaging our own LightGBM model (trained on 2018–2025 NFL data) with Sleeper's and ESPN's
+  projections, with a **calibrated range** for each. The average is more accurate than either
+  site ([numbers below](#compared-with-sleeper-and-espn)).
+- **Player pages:** season stats and a game log, with what we, Sleeper and ESPN projected
+  next to what the player scored.
+- **Accuracy page:** this season's error for all three sources, by position and by week.
+- **Draft room:** a mock draft against computer teams, or a companion for your real draft.
+  Each pick's advice comes from simulating the rest of the draft in your browser. The board
+  is rebuilt from each new season's draft positions, so it carries on year after year.
 - **Start/sit:** the probability that player A outscores player B, from 10,000 simulated games.
 - **Trade evaluator:** simulated rest-of-season points and playoff odds for both teams,
   before vs. after a trade.
 - **Playoff and championship odds:** simulates the rest of the league's schedule and its
   playoff bracket 10,000 times, using real rosters, records and the league's tiebreaker.
-  Completed playoff weeks use the league's actual scores.
+  Finished games count at their real scores, and once the playoffs start the page shows the
+  bracket.
 - **Advisor:** one page that tells a manager what to do this week: lineup swaps, waiver
   adds and K/DEF streams, IR stashes, and 2- and 3-way trade ideas with a drafted message
   to copy (nothing is ever sent). Every option is judged by re-simulating the season. A
@@ -32,36 +43,58 @@ Sleeper or public ESPN league from the browser, in full-PPR, half-PPR or standar
 - **Works on phones:** every page fits a phone screen, with a menu button for the pages
   and tables that keep the key numbers in view (see [Screenshots](#screenshots)).
 
-## Results (held-out 2025 season)
+## Results
+
+### Compared with Sleeper and ESPN
+
+Startable players (the top 16 QB, 36 RB, 48 WR and 16 TE each week), full PPR, RMSE. Each
+season's model is trained only on earlier seasons, and all sources are scored on the same games.
+
+| Season | Our model alone | Sleeper | ESPN | **Blend (what the app shows)** |
+|---|---|---|---|---|
+| 2023 | 7.578 | 7.602 | 7.563 | **7.508** |
+| 2024 | 7.533 | 7.502 | 7.447 | **7.425** |
+| 2025 | 7.484 | 7.443 | 7.472 | **7.402** |
+| 2026 to date | 7.484 | 7.382 | 7.421 | **7.353** |
+
+- **The blend beats both sites in all four seasons, by a small margin** (about 0.5% better
+  than Sleeper and 0.9% better than ESPN over 2025–26). The RMSE gaps are outside the 95%
+  interval. On MAE it clearly beats ESPN, but the gap to Sleeper is within noise.
+- **Our model alone doesn't beat them.** It roughly ties the sites and trails both in 2026.
+  The gain comes from averaging three forecasts whose errors differ, and two of those are
+  the sites' own.
+- Full report: [`reports/benchmark.md`](reports/benchmark.md), from `scripts/benchmark.py`.
+
+### Our model against simple baselines (held-out 2025 season)
 
 The model was trained on 2018–2023, tuned on 2024, and evaluated **once** on 2025.
 
 | Position | Model MAE | Last-3 MAE | Season-avg MAE | Model RMSE | Best baseline RMSE | Model Spearman | Best baseline Spearman |
 |---|---|---|---|---|---|---|---|
-| **All** | **4.09** | 4.68 | 4.44 | **5.94** | 6.38 | **0.64** | 0.59 |
-| QB | **6.04** | 6.86 | 6.63 | **7.70** | 8.65 | **0.52** | 0.44 |
-| RB | **4.10** | 4.66 | 4.31 | **6.11** | 6.40 | **0.73** | 0.71 |
-| WR | **3.96** | 4.53 | 4.38 | **5.76** | 6.18 | **0.67** | 0.61 |
-| TE | **3.32** | 3.85 | 3.59 | **4.96** | 5.25 | **0.64** | 0.59 |
+| **All** | **4.03** | 4.68 | 4.44 | **5.84** | 6.38 | **0.65** | 0.59 |
+| QB | **5.91** | 6.86 | 6.63 | **7.59** | 8.65 | **0.53** | 0.44 |
+| RB | **4.04** | 4.66 | 4.31 | **5.99** | 6.40 | **0.75** | 0.71 |
+| WR | **3.92** | 4.53 | 4.38 | **5.66** | 6.18 | **0.68** | 0.62 |
+| TE | **3.29** | 3.86 | 3.60 | **4.90** | 5.26 | **0.65** | 0.59 |
 
 Kickers and team defenses have their own smaller model (same split, same baselines):
 
 | Position | Model MAE | Last-3 MAE | Season-avg MAE | Model RMSE | Best baseline RMSE | Model Spearman | Best baseline Spearman |
 |---|---|---|---|---|---|---|---|
-| K | **3.84** | 4.39 | 4.16 | **4.80** | 5.23 | **0.14** | 0.12 |
-| DEF | **4.74** | 5.40 | 5.10 | **5.94** | 6.55 | **0.29** | 0.08 |
+| K | **3.86** | 4.39 | 4.16 | **4.81** | 5.23 | **0.13** | 0.12 |
+| DEF | **4.71** | 5.40 | 5.10 | **5.94** | 6.55 | **0.28** | 0.08 |
 
 Points use the league's scoring (full PPR, interceptions −1, Sleeper's standard K and DEF
 scoring).
 
-- **MAE 7.9% and RMSE 6.9% better than the best baseline.** Among fantasy-relevant
-  players (roughly the startable pool each week), MAE is 8.2% better.
-- **K/DEF: MAE 7.3% better.** Week-to-week rankings are noisy for every method, but the
+- **MAE 9.2% and RMSE 8.4% better than the best baseline.** Among fantasy-relevant
+  players (roughly the startable pool each week), MAE is 9.2% better.
+- **K/DEF: MAE 7.4% better.** Week-to-week rankings are noisy for every method, but the
   model's Vegas and matchup features rank defenses far better than recent averages do.
 - **Spearman** is the rank correlation within position each week. It matters most for
   start/sit, which is a ranking problem.
-- **Uncertainty is calibrated:** the 80% interval contains 80.2% of actual 2025 outcomes,
-  and the 50% interval contains 51.3%.
+- **Uncertainty is calibrated:** the 80% interval contains 80.4% of actual 2025 outcomes,
+  and the 50% interval contains 51.1%.
 - MAE is reported for the median model and RMSE for the mean model, because each model
   minimizes that metric (explained below).
 
@@ -70,9 +103,9 @@ Every scoring format has its own model set, trained and tested the same way
 
 | Format | Model MAE | Best baseline MAE | Better by | 80% interval coverage |
 |---|---|---|---|---|
-| Full PPR | **5.85** | 6.38 | 8.2% | 80.2% |
-| Half PPR | **5.37** | 5.88 | 8.7% | 79.3% |
-| Standard | **4.95** | 5.50 | 10.0% | 78.8% |
+| Full PPR | **5.79** | 6.38 | 9.2% | 80.4% |
+| Half PPR | **5.31** | 5.88 | 9.7% | 80.0% |
+| Standard | **4.90** | 5.50 | 10.9% | 79.2% |
 
 Full report with plots: [`reports/backtest.md`](reports/backtest.md).
 
@@ -89,7 +122,8 @@ flowchart LR
     API --> SIM[Monte Carlo engine]
     SIM --> API
     API --> FE[React frontend]
-    CRON[Weekly GitHub Actions job<br/>scripts/refresh.py] -.-> NFL
+    MKT[Sleeper + ESPN<br/>projections] -->|ingest/market.py| PG
+    CRON[Scheduled GitHub Actions job<br/>scripts/refresh.py] -.-> NFL
 ```
 
 ```
@@ -100,7 +134,7 @@ src/ffproj/
   simulate/  quantile sampling, lineups, start/sit, playoff odds, trades
   db/        SQLAlchemy models, idempotent upserts, Alembic migrations
   api/       FastAPI routes, schemas, service layer
-scripts/     ingest, build_features, train, predict, refresh (weekly job)
+scripts/     ingest, build_features, train, predict, refresh (scheduled job)
 frontend/    React + TypeScript + Tailwind, hand-built SVG charts
 ```
 
@@ -145,13 +179,30 @@ drift between training and serving, and a test checks this too. Features include
 - previous-season PPG
 - fantasy points the opponent allows to the position
 - Vegas spread and implied team total, rest days, home/away and age
+- **usage:** expected points from the ffverse opportunity model (what an average player would
+  score from the same targets, carries and throws), as rolling and exponentially weighted
+  averages. Less noisy than points actually scored, because touchdowns are lumpy
+- **role:** rank and share of expected points among the *available* teammates at the
+  position, and how the likely starting QB has played
+- **injuries:** the player's own report and practice status, and the target and carry share
+  left behind by teammates who are out
+
+A teammate counts as out only if he's Out or Doubtful on the final injury report or on a
+reserve list, which is public before kickoff. Game-day inactives aren't used, and a second
+perturbation test covers these features ([context.py](src/ffproj/features/context.py)).
 
 ### Model
 - **One global LightGBM model with position as a feature**, rather than four per-position
   models. It gets 4× the data, and signals like snap share and implied totals mean the same
-  thing at every position. Per-position models were also trained, and the global model won
-  on the validation season (MAE 4.445 vs 4.449), so it was kept.
-- **Time-based split only** (train 2018–23 / validate 2024 / test 2025). A random split
+  thing at every position. Per-position models were compared on 2023 and 2024: error was
+  a tie, and the global model ranked players better in both seasons (Spearman 0.368 vs 0.362
+  and 0.388 vs 0.382), so it was kept.
+- **The mean is a blend:** 60% the average of four LightGBM models that differ only in their
+  random seed, 40% a ridge regression per position. Trees find interactions but predict in
+  steps and wobble with the seed; a linear model is smooth. Averaging them cancels part of
+  each one's error. Weights and tree settings were chosen on 2023 and 2024.
+- **Time-based split only** (train 2018–23 / validate 2024 / test 2025, after refitting on
+  2018–24 with the validated settings). A random split
   would leak future information into training through rolling features and league trends.
 - **Mean vs. median:** fantasy points are right-skewed, so the mean (minimizes squared
   error) sits above the median (minimizes absolute error). The app shows the mean, because
@@ -162,7 +213,27 @@ drift between training and serving, and a test checks this too. Features include
   distribution per position. A boom-or-bust WR gets a wider band than a steady QB.
 - **Conformal calibration:** out of sample the raw quantiles were slightly too narrow (77%
   coverage for a nominal 80%). Each quantile is shifted by the q-th quantile of its
-  residuals on the 2024 validation season. That brought 2025 coverage to 80.2%.
+  residuals on the 2024 validation season. 2025 coverage is 80.4%.
+
+### Blend
+- **Equal weights** on our model, Sleeper and ESPN. With three similar forecasts there is
+  little for fitted weights to gain, and equal ones can't overfit. The sites' projected stat
+  lines are scored with the same rules as ours ([market.py](src/ffproj/ingest/market.py),
+  [blend.py](src/ffproj/models/blend.py)).
+- Averaging works because the errors partly cancel. Our model adds usage trends; the sites
+  add news it can't see.
+
+### Draft room
+- **Projected season points come from draft position**, learned from how players drafted
+  around the same spot really scored in earlier seasons. Adding players' own past stats was
+  tested and didn't help.
+- **Advice is a Monte Carlo in a web worker**, so it costs the server nothing: for each
+  candidate, simulate the other teams' picks up to the end of the draft and compare the
+  final starting lineups.
+- **Backtest** on the real draft positions of 2022–2026: against drafting the same seat by
+  average draft position, +82 points a season in 8-team leagues (better in 4 of 5 seasons)
+  and +63 in 12-team leagues (5 of 5). Opponents are simulated, five seasons is a small
+  sample, and 2026 is scored to date. Report: [`reports/draft.md`](reports/draft.md).
 
 ### Simulation
 - **Sampling:** the 7 quantiles define a piecewise-linear inverse CDF, sampled with
@@ -175,9 +246,16 @@ drift between training and serving, and a test checks this too. Features include
 - **Rest-of-season projections** use form "as of now" with each future week's opponent,
   Vegas line and bye (`build_features(..., asof=...)`). Without that, week 17 would look
   like the player had missed three games.
-- **Playoff bracket:** brackets are encoded as data (seeds, or "winner of game k"), with no
-  reseeding and higher seed winning ties, which are Sleeper's defaults. All 10,000 brackets
-  are simulated at once with numpy indexing. Weeks already played use real scores.
+- **Playoff bracket:** the bracket for any playoff size is generated, not hardcoded: the
+  field is padded to the next power of two and seeded the standard way (1 v 8, 4 v 5, ...),
+  so when it isn't a power of two the top seeds get first-round byes (6 teams: seeds 1-2
+  wait for the 4v5 and 3v6 winners). It's stored as data (seeds, or "winner of game k"),
+  and the higher seed wins ties. Fixed brackets by default; leagues set to re-seed pair the
+  best survivor with the worst each round. A two-week round adds up both weeks. All 10,000
+  brackets are simulated at once with numpy indexing. Weeks already played use real scores.
+- **Median scoring:** in leagues that use it, each regular-season week every team also
+  plays the league median (a win for a top-half score). It counts in the standings but not
+  in head-to-head tiebreaks.
 - **Deterministic:** everything is seeded, and tests assert identical output for a fixed
   seed and that probabilities sum correctly (playoff odds sum to the number of playoff
   spots, and each team's seed distribution sums to 1).
@@ -250,9 +328,16 @@ an overall bucket shared by everyone ([ratelimit.py](src/ffproj/api/ratelimit.py
 - `e2e/mobile.spec.ts` runs on an emulated Pixel 7 and fails if any page scrolls sideways.
 
 ### Known limitations
-- The model predicts points *given the player plays*. Injuries are handled only through
-  roster status: OUT/IR players are skipped for the current week, and players on reserve
-  get no projections until they're activated.
+- The projections lean on Sleeper's and ESPN's public feeds. If one is missing for a player,
+  the average uses what's left.
+- The draft board's likely range held 73.5% of results in 2022–25, a bit under the 80% it
+  aims for.
+- The model predicts points *given the player plays*. Players listed Out or Doubtful (on the
+  official report, or by Sleeper when the projections are refreshed) get no projection for
+  the current week, and players on reserve get none until they're activated. A backup who is
+  active but unlikely to play is still projected as if he will.
+- Injury features are only as fresh as the last refresh: Tuesday's projections come before
+  the week's final injury report.
 - The three format models are trained independently, so the gap between a player's
   full-PPR and half-PPR projections is close to, but not exactly, half the player's expected
   catches.
@@ -285,12 +370,14 @@ cd frontend && npm install && npm run dev        # app on :5173
 
 ### Testing
 
-Three layers, each assuming the one below works:
+Four layers. Python unit tests cover 99% of the lines in `src/` and `scripts/`, and CI fails
+under 95%:
 
 | Layer | Command | What it covers |
 |---|---|---|
 | Unit | `pytest -m "not integration"` | Scoring on hand-checked examples, cleaning, the leakage test, per-format points and features, model routing, simulation determinism, league parsing, league keys and scoring-format detection, API with a fake service (league and format parameters, error statuses, Sleeper connect with a mocked API), projections stored per format, idempotent upserts, the advisor on a synthetic league (fixed seed, legal lineups and trades), chat with a fake LLM |
 | Integration | `pytest -m integration` | The real database, model files, Sleeper league and FastAPI app together: unique natural keys, every team playing each week is projected in every format, half PPR below full PPR for receivers and K/DEF equal across formats, sane quantiles, every endpoint on real data, every advisor recommendation legal on the real league, migrations up/down/up (on the test DB only) |
+| Frontend unit | `cd frontend && npm test` | Draft logic (legal picks, snake order, advice) and league settings |
 | End-to-end | `cd frontend && npm run e2e` | A real browser (installed Edge via Playwright) through every page: filters, search, start/sit, trade, playoff odds, theme, the Advisor (cards, copy button, chat, busy message), and switching and connecting leagues (demo, Sleeper username and links, a private ESPN league; Sleeper and ESPN mocked). Fails on any console error |
 
 `pytest` runs the first two; integration tests skip when the app database has no
@@ -327,7 +414,7 @@ login credentials, so keep them out of git.
 ## Deploy
 
 The live site runs on free tiers only: **Vercel** (the React site plus the API as a Python
-serverless function), **Neon** Postgres, and **GitHub Actions** for the weekly refresh.
+serverless function), **Neon** Postgres, and **GitHub Actions** for the refresh.
 
 - **Site and API (Vercel):** [vercel.json](vercel.json) builds `frontend/` into static files
   and sends `/api/*` to [api/index.py](api/index.py), which mounts the FastAPI app at `/api`
@@ -337,8 +424,9 @@ serverless function), **Neon** Postgres, and **GitHub Actions** for the weekly r
   and local data out of uploads.
 - **Database (Neon):** load it once from a local database with
   `pg_dump --no-owner --no-acl ffproj | psql "<neon direct url>"`, then `alembic upgrade head`.
-- **Weekly refresh:** [.github/workflows/refresh.yml](.github/workflows/refresh.yml) runs
-  `scripts/refresh.py` on Tuesdays at 12:00 UTC (after Monday Night Football) against the
+- **Refresh:** [.github/workflows/refresh.yml](.github/workflows/refresh.yml) runs
+  `scripts/refresh.py` on Tuesdays at 12:00 UTC (after Monday Night Football) and on
+  Saturdays and Sundays at 10:00 UTC (after the final injury reports) against the
   `PROD_DATABASE_URL` repository secret; it can also be run by hand from the Actions tab.
 - **Vercel environment variables:** `DATABASE_URL` (Neon's pooled URL), `LEAGUE_PLATFORM`,
   `LEAGUE_ID`, `MY_TEAM`, `GEMINI_API_KEY`, `SHARED_RATE_LIMITS=true`,
@@ -355,6 +443,12 @@ containers.
 team, each judged by re-simulating the season, with a chat panel that explains them.
 
 ![Advisor](docs/screenshots/advisor.png)
+
+**Draft room:** advice for each pick, from simulating the rest of the draft.
+
+![Draft room](docs/screenshots/draft.png)
+
+![Accuracy](docs/screenshots/accuracy.png)
 
 | Player detail | Start / sit |
 |---|---|

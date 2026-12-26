@@ -5,7 +5,14 @@ import pytest
 from ffproj.features.build import build_features, feature_columns, prepare_history, training_targets
 from ffproj.models.evaluate import coverage, pinball_loss, relevant_mask, weekly_spearman
 from ffproj.models.predict import next_week
-from ffproj.models.train import ModelSet, calibrate, fit_model_set, target_names
+from ffproj.models.train import (
+    RIDGE_WEIGHT,
+    ModelSet,
+    calibrate,
+    fit_model_set,
+    mean_targets,
+    target_names,
+)
 from tests.test_features import synthetic_league
 
 
@@ -36,6 +43,23 @@ def test_save_load_roundtrip(frames, tmp_path):
     ms.save(tmp_path)
     loaded = ModelSet.load(tmp_path)
     pd.testing.assert_frame_equal(ms.predict(valid), loaded.predict(valid))
+
+
+def test_blended_mean_averages_seeds_and_ridge(frames, tmp_path):
+    train, valid, feats = frames
+    keys = mean_targets(4) + target_names()[1:]
+    ms = fit_model_set(train, feats, False, rounds={k: 20 for k in keys}, blend=True)
+    trees = np.mean([ms.boosters[t].predict(valid[ms.features]) for t in mean_targets(4)], axis=0)
+    want = (1 - RIDGE_WEIGHT) * trees + RIDGE_WEIGHT * ms.ridge.predict(valid)
+    np.testing.assert_allclose(ms.predict(valid)["mean"], want)
+    ms.save(tmp_path)
+    pd.testing.assert_frame_equal(ms.predict(valid), ModelSet.load(tmp_path).predict(valid))
+    # Missing and absurd inputs still give a finite, bounded prediction.
+    odd = valid.head(4).copy()
+    odd[ms.ridge.features] = np.nan
+    assert np.isfinite(ms.predict(odd)["mean"]).all()
+    odd[ms.ridge.features] = 1e9
+    assert ms.predict(odd)["mean"].abs().max() < 200
 
 
 def test_calibrate_hits_target_coverage_on_holdout(frames):

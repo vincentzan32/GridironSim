@@ -6,6 +6,14 @@ from ffproj.db.models import Base
 from ffproj.db.session import normalize_db_url
 
 
+def pytest_collection_modifyitems(items):
+    """Database tests share one database, so a parallel run (pytest -n auto --dist loadgroup)
+    keeps them all on the same worker."""
+    for item in items:
+        if item.get_closest_marker("db"):
+            item.add_marker(pytest.mark.xdist_group("db"))
+
+
 @pytest.fixture
 def db_engine():
     """Fresh schema in the test database; skips if Postgres isn't reachable."""

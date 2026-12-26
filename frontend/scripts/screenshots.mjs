@@ -79,7 +79,13 @@ async function main() {
 
   const shots = [
     { file: 'rankings.png', url: '/', h: 1100, wait: '[data-testid=owner-tag]' },
-    { file: 'player.png', url: `/player/${wr.player_id}`, h: 1100, wait: '[data-testid=owner-tag]' },
+    { file: 'player.png', url: `/player/${wr.player_id}`, h: 1700, wait: '[aria-label="Game log"]' },
+    { file: 'draft.png', url: '/draft', h: 1100, wait: '[data-testid=advice]',
+      before: async (page) => {
+        await page.getByLabel('Your draft spot').selectOption('5')
+        await page.getByRole('button', { name: 'Start drafting' }).click()
+      } },
+    { file: 'accuracy.png', url: '/accuracy', h: 1100, wait: 'table tbody tr' },
     { file: 'startsit.png', url: `/start-sit?a=${pair[0].player_id}&b=${pair[1].player_id}`, h: 800, wait: 'text=Wins the matchup in' },
     { file: 'playoffs.png', url: '/playoffs', h: 900, wait: 'table tbody tr' },
     { file: 'advisor.png', url: `/advisor?team=${contender.team_id}`, h: 1300, wait: '[data-testid=advisor-report]' },
@@ -98,6 +104,7 @@ async function main() {
         ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'light' }
         : { viewport: { width: 1280, height: s.h }, colorScheme: 'light' })
       await page.goto(`http://localhost:${WEB}${s.url}`)
+      if (s.before) await s.before(page)
       await page.locator(s.wait).first().waitFor({ timeout: 120_000 })
       if (s.act) await s.act(page)
       await page.waitForTimeout(800) // let transitions settle

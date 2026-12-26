@@ -323,3 +323,120 @@ def test_evaluate_moves_three_teams_is_deterministic_and_reports_each_team():
     assert sorted(r1["teams"]) == ["T0", "T1", "T3"]
     assert r1["teams"]["T0"]["ros_points_delta"] > 0   # got the best WR
     assert r1["teams"]["T3"]["ros_points_delta"] < 0   # gave it up for a worse one
+
+
+# ----------------------------------------------------------------- any league shape
+
+
+def test_bracket_matches_the_classic_layouts():
+    from ffproj.simulate.engine import bracket
+    assert bracket(2) == (((1, 2),),)
+    assert bracket(4) == (((1, 4), (2, 3)), (("W0", "W1"),))
+    assert bracket(8) == (((1, 8), (4, 5), (2, 7), (3, 6)), (("W0", "W1"), ("W2", "W3")),
+                          (("W0", "W1"),))
+    # 6 teams: seeds 1-2 have byes and meet the winners of 4v5 and 3v6.
+    assert bracket(6) == (((4, 5), (3, 6)), ((1, "W0"), (2, "W1")), (("W0", "W1"),))
+
+
+@pytest.mark.parametrize("k", range(2, 17))
+def test_bracket_any_size_is_a_valid_single_elimination(k):
+    from ffproj.simulate.engine import bracket, n_rounds
+    plan = bracket(k)
+    assert len(plan) == n_rounds(k)
+    assert sum(len(r) for r in plan) == k - 1          # every game eliminates one team
+    assert len(plan[-1]) == 1                          # one final
+    byes = 2 ** n_rounds(k) - k
+    first = [s for g in plan[0] for s in g]
+    assert sorted(first) == list(range(byes + 1, k + 1))  # the top `byes` seeds sit out
+    later = [s for r in plan[1:] for g in r for s in g if isinstance(s, int)]
+    assert sorted(later) == list(range(1, byes + 1))      # ...and join in round 2
+
+
+@pytest.mark.parametrize("k", [3, 5, 7, 10, 12])
+def test_top_seed_wins_when_better_seeds_always_score_more(k):
+    from ffproj.simulate.engine import _simulate_bracket, n_rounds
+    n_t, n_sims = 14, 2
+    seeds = np.tile(np.arange(1, n_t + 1)[:, None], (1, n_sims))
+    po = np.tile((100.0 - np.arange(n_t))[:, None, None], (1, n_rounds(k), n_sims))
+    rounds: list = []
+    for reseed in (False, True):
+        champ, finals = _simulate_bracket(seeds, po, k, rounds, reseed=reseed)
+        assert (champ == 0).all()
+        assert sorted(finals[:, 0].tolist()) == [0, 1]  # seeds 1 and 2 meet in the final
+    # Nobody seeded below k ever plays.
+    assert all((r < k).all() for r in rounds)
+
+
+def test_reseeding_sends_the_top_seed_against_the_lowest_survivor():
+    from ffproj.simulate.engine import _simulate_bracket
+    n_t, n_sims = 6, 1
+    seeds = np.arange(1, n_t + 1)[:, None]
+    po = np.tile((100.0 - np.arange(n_t))[:, None, None], (1, 3, n_sims))
+    po[4, 0], po[5, 0] = 200.0, 200.0   # round 1 upsets: 5 beats 4, 6 beats 3
+    fixed, reseeded = [], []
+    _simulate_bracket(seeds, po, 6, fixed)
+    _simulate_bracket(seeds, po, 6, reseeded, reseed=True)
+    pairs = lambda r: {frozenset(r[i:i + 2, 0].tolist()) for i in range(0, len(r), 2)}  # noqa: E731
+    assert pairs(fixed[1]) == {frozenset({0, 4}), frozenset({1, 5})}     # 1v5, 2v6
+    assert pairs(reseeded[1]) == {frozenset({0, 5}), frozenset({1, 4})}  # 1v6, 2v5
+
+
+@pytest.mark.parametrize("n_teams,playoff_teams", [(10, 6), (12, 7), (14, 6), (16, 10),
+                                                   (6, 3), (12, 12)])
+def test_title_odds_for_any_league_size(n_teams, playoff_teams):
+    from ffproj.simulate.engine import n_rounds
+    league, book = _league(n_teams=n_teams, weeks_left=(14,), playoff_teams=playoff_teams)
+    league.playoff_weeks = list(range(15, 15 + n_rounds(playoff_teams)))
+    for w in league.playoff_weeks:
+        book[w] = book[14]
+    odds = playoff_odds(league, book, n_sims=2000, seed=1).set_index("team_id")
+    assert odds["playoff_prob"].sum() == pytest.approx(playoff_teams)
+    assert odds["champion_prob"].sum() == pytest.approx(1.0)
+    assert odds["finals_prob"].sum() == pytest.approx(2.0)
+    assert odds["champion_prob"].idxmax() == f"T{n_teams - 1}"   # best projected team
+
+
+def test_playoff_size_above_team_count_is_capped():
+    league, book = _league(n_teams=4, weeks_left=(14,), playoff_teams=6)
+    league.playoff_weeks = [15, 16]
+    book[15] = book[16] = book[14]
+    odds = playoff_odds(league, book, n_sims=500, seed=0)
+    assert odds["playoff_prob"].tolist() == [1.0] * 4
+    assert odds["champion_prob"].sum() == pytest.approx(1.0)
+
+
+def test_two_week_rounds_add_both_weeks():
+    league, book = _league(n_teams=4, weeks_left=(14,), playoff_teams=4)
+    league.playoff_weeks = [15, 16, 17]
+    league.playoff_rounds = [[15], [16, 17]]           # two-week championship
+    for w in league.playoff_weeks:
+        book[w] = book[14]
+    odds = playoff_odds(league, book, n_sims=2000, seed=0).set_index("team_id")
+    assert odds["champion_prob"].sum() == pytest.approx(1.0)
+    # The final's real scores are the sum of both weeks: T1 wins it 70 + 70 vs 60 + 90.
+    league.current_week = 18
+    league.actual_scores = {("T3", 15): 100.0, ("T0", 15): 50.0, ("T1", 15): 90.0,
+                            ("T2", 15): 80.0, ("T3", 16): 60.0, ("T3", 17): 90.0,
+                            ("T1", 16): 70.0, ("T1", 17): 70.0}
+    for rank, tid in enumerate(["T3", "T2", "T1", "T0"]):   # seeds 1-4
+        league.team(tid).wins = 10 - rank
+    odds = playoff_odds(league, book, n_sims=100, seed=0).set_index("team_id")
+    assert odds.loc["T3", "champion_prob"] == 1.0           # 150 vs 140
+    league.actual_scores[("T1", 17)] = 90.0                 # now 160 vs 150
+    odds = playoff_odds(league, book, n_sims=100, seed=0).set_index("team_id")
+    assert odds.loc["T1", "champion_prob"] == 1.0
+
+
+def test_median_game_adds_a_win_for_a_top_half_score():
+    league, book = _league(n_teams=4, weeks_left=(14,), playoff_teams=2)
+    # Make scores deterministic: zero spread, team i scores 4 * (10 + 2i).
+    flat = book[14].copy()
+    for q in QCOLS:
+        flat[q] = flat["mean"]
+    book = {14: flat}
+    base = playoff_odds(league, book, n_sims=50, seed=0).set_index("team_id")
+    league.median_game = True
+    med = playoff_odds(league, book, n_sims=50, seed=0).set_index("team_id")
+    # T2 and T3 are the top half of the league: one extra win each; T0 and T1 none.
+    delta = (med["expected_wins"] - base["expected_wins"]).round(6)
+    assert delta.to_dict() == {"T0": 0.0, "T1": 0.0, "T2": 1.0, "T3": 1.0}

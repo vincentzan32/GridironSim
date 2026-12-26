@@ -13,7 +13,7 @@ import nflreadpy as nfl
 import pandas as pd
 
 from ffproj.config import ARTIFACTS_DIR, HISTORY_SEASONS, ScoringRules, get_settings
-from ffproj.db.models import Game, Player, PlayerWeek, RosterWeek, SnapCount
+from ffproj.db.models import Game, InjuryReport, Player, PlayerWeek, RosterWeek, SnapCount
 from ffproj.db.session import get_engine
 from ffproj.db.upsert import upsert_df
 from ffproj.ingest import clean
@@ -39,12 +39,15 @@ def run(seasons: list[int], refresh: bool = False, refresh_current: bool = False
     rosters_raw = load("rosters_weekly")
     snaps_raw = load("snap_counts")
     sched_raw = load("schedules")
+    injuries_raw = load("injuries")
+    opportunity_raw = load("ff_opportunity")
     directory = load_players(refresh=refresh or refresh_current)
 
     # Stored points use the league's scoring (config.LEAGUE_SCORING).
     rules = get_settings().scoring
     games = clean.clean_games(sched_raw)
-    offense = clean.clean_player_weeks(stats_raw, rules)
+    offense = clean.add_expected_points(clean.clean_player_weeks(stats_raw, rules),
+                                        opportunity_raw)
     kickers = clean.clean_kicker_weeks(stats_raw, rules)
     defenses = clean.clean_defense_weeks(stats_raw, games, rules)
     # One table for every position; each row fills only its own position's stat columns.
@@ -67,6 +70,9 @@ def run(seasons: list[int], refresh: bool = False, refresh_current: bool = False
               ["player_id", "season", "week", "season_type"])
     upsert_df(engine, SnapCount.__table__, snaps, ["player_id", "game_id"])
     upsert_df(engine, RosterWeek.__table__, roster_weeks, ["player_id", "season", "week"])
+
+    upsert_df(engine, InjuryReport.__table__, clean.clean_injuries(injuries_raw),
+              ["player_id", "season", "week"])
 
     print("\n=== Ingest summary ===")
     print(player_weeks.groupby(["season", "position"]).size().unstack(fill_value=0))

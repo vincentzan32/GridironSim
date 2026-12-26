@@ -25,6 +25,7 @@ from ffproj.config import (
     get_settings,
     nearest_format,
 )
+from ffproj.simulate.engine import n_rounds
 from ffproj.simulate.league import DEFAULT_SLOTS, League, Matchup, Team
 
 log = logging.getLogger(__name__)
@@ -204,12 +205,16 @@ def league_from_espn(espn, players: pd.DataFrame, season: int) -> tuple[League, 
 
     tiebreak = "head_to_head" if "H2H" in str(s.playoff_seed_tie_rule).upper() \
         else "points_for"
+    playoff_rounds = espn_playoff_rounds(s, periods)
     league = League(
         name=s.name, season=season,
         current_week=to_week(espn.current_week),
         regular_season_weeks=to_week(s.reg_season_count),
         playoff_teams=s.playoff_team_count, teams=teams, schedule=schedule, slots=slots,
         tiebreaker=tiebreak, unavailable_now=out_now,
+        playoff_weeks=[w for r in playoff_rounds for w in r], playoff_rounds=playoff_rounds,
+        actual_scores=espn_playoff_scores(espn, playoff_rounds),
+        median_game=bool(getattr(s, "median_scoring", False)),
     )
     # ESPN scoring items: {statId: points}. 53 is receptions; a league that lists scoring
     # items but not 53 gives 0 per catch (standard). No items at all: we can't tell.
@@ -219,6 +224,46 @@ def league_from_espn(espn, players: pd.DataFrame, season: int) -> tuple[League, 
     league.notes = scoring_notes({f: items[i] for i, f in ESPN_SCORING_IDS.items() if i in items},
                                  league.scoring_format)
     return league, unmatched
+
+
+def espn_playoff_rounds(s, periods: dict[int, list]) -> list[list[int]]:
+    """NFL weeks in each playoff round: the matchup periods after the regular season, one
+    per round ([] for no playoffs). A period can span two weeks (a two-week round)."""
+    k = min(int(getattr(s, "playoff_team_count", 0) or 0),
+            int(getattr(s, "team_count", 0) or 10**6))
+    if k < 2:
+        return []
+    reg = int(s.reg_season_count)
+    n = n_rounds(k)
+    if all(reg + r in periods for r in range(1, n + 1)):
+        return [[int(w) for w in periods[reg + r]] for r in range(1, n + 1)]
+    # No period map: rounds follow the last regular-season week, playoff_matchup_period_length
+    # weeks each.
+    length = int(getattr(s, "playoff_matchup_period_length", 0) or 1)
+    last = int(periods[reg][-1]) if reg in periods else reg
+    return [list(range(last + 1 + r * length, last + 1 + (r + 1) * length)) for r in range(n)]
+
+
+def espn_playoff_scores(espn, rounds: list[list[int]]) -> dict:
+    """{(team_id, week): points} for playoff rounds already finished.
+
+    espn_api gives each team one score per matchup period it played (byes included), in
+    period order, so the score for round r is at index reg_season_count + r. ESPN reports
+    a two-week round as one total; it goes on the round's first week (the simulator adds up
+    a round's weeks, so the total is what counts) and the other weeks get 0.
+    """
+    done_before = int(getattr(espn, "current_week", 0) or 0)  # NFL week in progress
+    reg = int(espn.settings.reg_season_count)
+    out = {}
+    for r, weeks in enumerate(rounds):
+        if not weeks or weeks[-1] >= done_before:
+            break
+        for t in espn.teams:
+            scores = getattr(t, "scores", None) or []
+            if reg + r < len(scores) and scores[reg + r] is not None:
+                out[(str(t.team_id), weeks[0])] = float(scores[reg + r])
+                out.update({(str(t.team_id), w): 0.0 for w in weeks[1:]})
+    return out
 
 
 def demo_league(book: dict, season: int, n_teams: int = 8, reg_weeks: int = 16,
@@ -317,14 +362,30 @@ SLEEPER_SCORING_KEYS = {
 }
 
 
-def sleeper_playoff_weeks(league: dict) -> list[int]:
-    """One week per bracket round, starting at playoff_week_start ([] if unsupported)."""
+def sleeper_playoff_rounds(league: dict) -> list[list[int]]:
+    """Weeks in each bracket round, starting at playoff_week_start ([] for no playoffs).
+
+    Sleeper's playoff_round_type: 0 = one week per round, 1 = a two-week championship,
+    2 = two weeks per round.
+    """
     s = league.get("settings") or {}
-    rounds = {4: 2, 6: 3, 8: 3}.get(int(s.get("playoff_teams") or 0))
-    if rounds is None or int(s.get("playoff_round_type") or 0) != 0:
-        return []  # two-week rounds/championships aren't modelled
-    start = int(s.get("playoff_week_start") or 15)
-    return list(range(start, start + rounds))
+    k = min(int(s.get("playoff_teams") or 0), int(league.get("total_rosters") or 10**6))
+    if k < 2:
+        return []
+    rtype = int(s.get("playoff_round_type") or 0)
+    n = n_rounds(k)
+    lengths = [2 if rtype == 2 or (rtype == 1 and r == n - 1) else 1 for r in range(n)]
+    week = int(s.get("playoff_week_start") or 15)
+    rounds = []
+    for length in lengths:
+        rounds.append(list(range(week, week + length)))
+        week += length
+    return rounds
+
+
+def sleeper_playoff_weeks(league: dict) -> list[int]:
+    """Every playoff week, in order."""
+    return [w for r in sleeper_playoff_rounds(league) for w in r]
 
 
 def league_from_sleeper(league: dict, rosters: list[dict], users: list[dict],
@@ -390,6 +451,10 @@ def league_from_sleeper(league: dict, rosters: list[dict], users: list[dict],
     actual = {(str(m["roster_id"]), w): float(m.get("points") or 0.0)
               for w in playoff_weeks if w < nfl_week for m in matchups.get(w, [])}
 
+    # Points so far this week. Whether a player's game is over is decided elsewhere.
+    live = {g: float(pts or 0.0) for m in matchups.get(nfl_week, [])
+            for sid, pts in (m.get("players_points") or {}).items() if (g := to_gsis(sid))}
+
     schedule = []
     for week in sorted(w for w in matchups if w <= reg_end):
         pairs: dict[int, list[str]] = {}
@@ -412,7 +477,12 @@ def league_from_sleeper(league: dict, rosters: list[dict], users: list[dict],
         current_week=max(1, nfl_week), regular_season_weeks=reg_end,
         playoff_teams=int(s.get("playoff_teams") or 4), teams=teams, schedule=schedule,
         slots=slots or dict(DEFAULT_SLOTS), tiebreaker="points_for", unavailable_now=out_now,
-        playoff_weeks=playoff_weeks, actual_scores=actual,
+        playoff_weeks=playoff_weeks, playoff_rounds=sleeper_playoff_rounds(league),
+        actual_scores=actual, live_points=live,
+        # Sleeper's playoff_seed_type 1 = re-seed each round; league_average_match 1 = every
+        # team also plays the league median each regular-season week.
+        reseed=int(s.get("playoff_seed_type") or 0) == 1,
+        median_game=int(s.get("league_average_match") or 0) == 1,
         starter_slots=[p for p in positions if p in SLEEPER_SLOTS],
         bench_slots=sum(p == "BN" for p in positions) if positions else None,
         ir_slots=int(s.get("reserve_slots") or 0),
@@ -456,7 +526,8 @@ def fetch_sleeper(league_id: str, players: pd.DataFrame) -> tuple[League, list[d
         same_season = str(state.get("season")) == str(league.get("season"))
         nfl_week = int(state.get("week") or 1) if same_season else reg_end + 1
         weeks = list(range(max(1, nfl_week), reg_end + 1))
-        weeks += [w for w in sleeper_playoff_weeks(league) if w < nfl_week]  # finished rounds
+        # Finished playoff rounds, and the one being played (for points so far).
+        weeks += [w for w in sleeper_playoff_weeks(league) if w <= nfl_week]
         matchups = {w: get(f"/league/{league_id}/matchups/{w}") or [] for w in weeks}
     return league_from_sleeper(league, rosters, users, matchups, nfl_week, players,
                                directory_gsis=_directory_gsis())

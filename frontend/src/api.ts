@@ -17,8 +17,56 @@ export interface Projection {
 }
 
 export interface GamePoints { season: number; week: number; opponent: string | null; points: number }
-export interface PlayerDetail { projection: Projection | null; upcoming: Projection[]; recent: GamePoints[] }
+export interface PlayerInfo { player_id: string; name: string | null; position: string | null; team: string | null; age: number | null }
+export interface PlayerDetail { player: PlayerInfo | null; projection: Projection | null; upcoming: Projection[]; recent: GamePoints[] }
 export interface PlayerHit { player_id: string; name: string; position: string; team: string | null }
+
+/** Box-score numbers; which are filled in depends on the position. */
+export type StatLine = Partial<Record<
+  'completions' | 'attempts' | 'passing_yards' | 'passing_tds' | 'passing_interceptions' | 'carries' | 'rushing_yards'
+  | 'rushing_tds' | 'targets' | 'receptions' | 'receiving_yards' | 'receiving_tds' | 'fg_made' | 'fg_att' | 'pat_made'
+  | 'def_sacks' | 'def_interceptions' | 'def_points_allowed', number | null>>
+export type SeasonTotals = StatLine & { season: number; games: number; points: number; ppg: number }
+export type GameLogRow = StatLine & {
+  week: number
+  team: string | null
+  opponent: string | null
+  points: number
+  ours: number | null // projections made before the game; null when none is stored
+  low: number | null
+  high: number | null
+  sleeper: number | null
+  espn: number | null
+}
+export interface PlayerStats { seasons: SeasonTotals[]; season: number; games: GameLogRow[] }
+
+export type Source = 'ours' | 'sleeper' | 'espn'
+export type SourceErrors = Record<Source, { mae: number; rmse: number }>
+export interface Accuracy {
+  season: number
+  scoring: Scoring
+  games: number
+  overall: SourceErrors | null
+  in_range: number | null
+  by_position: (SourceErrors & { position: string; games: number })[]
+  by_week: (SourceErrors & { week: number; games: number })[]
+}
+
+export interface DraftBoardPlayer {
+  player_id: string
+  name: string
+  position: string
+  team: string | null
+  age: number | null
+  adp: number
+  points: number
+  low: number
+  high: number
+  last_points: number | null
+  last_games: number | null
+}
+export interface DraftBoard { season: number; updated: string; players: DraftBoardPlayer[] }
+
 export interface Range { mean: number; p10: number; p50: number; p90: number }
 
 export interface StartSit {
@@ -67,6 +115,8 @@ export interface LeagueInfo {
   regular_season_weeks: number
   playoff_teams: number
   slots: Record<string, number>
+  bench_slots: number | null
+  trades_open: boolean
   teams: LeagueTeam[]
   unmatched_players: Record<string, string>[]
   notes: string[]
@@ -89,6 +139,17 @@ export interface TeamOdds {
   champion_prob: number | null
 }
 
+export interface BracketGame {
+  round: number
+  weeks: number[]
+  team_a: string | null // null: still to be decided
+  team_b: string | null
+  p_a: number | null
+  score_a: number | null
+  score_b: number | null
+  final: boolean
+}
+
 export interface PlayoffOdds {
   league: string
   season: number
@@ -97,6 +158,10 @@ export interface PlayoffOdds {
   tiebreaker: string
   n_sims: number
   playoff_weeks: number[]
+  median_game?: boolean
+  reseed?: boolean
+  current_week: number
+  bracket: BracketGame[]
   teams: TeamOdds[]
 }
 
@@ -200,6 +265,10 @@ export const api = {
     request<PlayerHit[]>(`/players/search${qs({ q, week, scoring: S() })}`),
   player: (id: string, week?: number) =>
     request<PlayerDetail>(`/players/${encodeURIComponent(id)}/projection${qs({ week, scoring: S() })}`),
+  playerStats: (id: string, season?: number) =>
+    request<PlayerStats>(`/players/${encodeURIComponent(id)}/stats${qs({ season, scoring: S() })}`),
+  accuracy: (season?: number) => request<Accuracy>(`/accuracy${qs({ season, scoring: S() })}`),
+  draftBoard: () => request<DraftBoard>(`/draft/board${qs({ scoring: S() })}`),
   startSit: (a: string, b: string, week?: number) =>
     request<StartSit>(`/startsit${qs({ a, b, week, scoring: S() })}`),
   league: () => request<LeagueInfo>(`/league${qs({ league: L() })}`),

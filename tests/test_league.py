@@ -228,3 +228,76 @@ def test_sleeper_starters_and_directory_fallback():
     assert unmatched == [{"team": "vince", "sleeper_id": "555"}]  # gsis not in our table
     assert lg.starter_slots == ["QB", "WR", "FLEX", "DEF"]
     assert lg.trade_deadline is None and lg.trades_open
+
+
+@pytest.mark.parametrize("teams,round_type,expected", [
+    (4, 0, [[15], [16]]),
+    (6, 0, [[15], [16], [17]]),
+    (7, 0, [[15], [16], [17]]),
+    (10, 0, [[15], [16], [17], [18]]),
+    (4, 1, [[15], [16, 17]]),               # two-week championship
+    (4, 2, [[15, 16], [17, 18]]),           # two weeks per round
+    (0, 0, []),                             # no playoffs
+])
+def test_sleeper_playoff_rounds(teams, round_type, expected):
+    from ffproj.ingest.league import sleeper_playoff_rounds, sleeper_playoff_weeks
+    lg = {"settings": {"playoff_teams": teams, "playoff_week_start": 15,
+                       "playoff_round_type": round_type}}
+    assert sleeper_playoff_rounds(lg) == expected
+    assert sleeper_playoff_weeks(lg) == [w for r in expected for w in r]
+
+
+def test_sleeper_median_and_reseed_settings():
+    from ffproj.ingest.league import league_from_sleeper
+    players = PLAYERS.assign(sleeper_id=["4984", "7547", "9509", "17", "DET"])
+    league = {"name": "L", "season": "2026", "total_rosters": 12,
+              "settings": {"playoff_week_start": 15, "playoff_teams": 7,
+                           "league_average_match": 1, "playoff_seed_type": 1},
+              "roster_positions": ["QB"], "scoring_settings": {"rec": 1.0}}
+    rosters = [{"roster_id": i, "owner_id": f"u{i}", "players": [], "settings": {}}
+               for i in range(1, 13)]
+    lg, _ = league_from_sleeper(league, rosters, [], {}, 14, players)
+    assert len(lg.teams) == 12 and lg.playoff_teams == 7
+    assert lg.median_game and lg.reseed
+    assert lg.bracket_rounds == [[15], [16], [17]]
+
+
+def _espn_playoffs(playoff_teams=4, current_week=17, **settings):
+    espn = _espn()
+    s = espn.settings
+    s.team_count, s.reg_season_count, s.playoff_team_count = 4, 14, playoff_teams
+    s.matchup_periods = {str(p): [p] for p in range(1, 17)}
+    for k, v in settings.items():
+        setattr(s, k, v)
+    espn.current_week = current_week
+    espn.teams[0].scores = [100.0] * 14 + [120.0, 130.0]
+    espn.teams[1].scores = [90.0] * 14 + [110.0, 95.0]
+    return espn
+
+
+def test_espn_playoff_weeks_and_completed_scores():
+    league, _ = league_from_espn(_espn_playoffs(), PLAYERS, 2026)
+    assert league.bracket_rounds == [[15], [16]]
+    assert league.playoff_weeks == [15, 16]
+    # Week 17 is in progress: rounds in weeks 15 and 16 are done.
+    assert league.actual_scores == {("1", 15): 120.0, ("2", 15): 110.0,
+                                    ("1", 16): 130.0, ("2", 16): 95.0}
+    assert not league.median_game
+
+
+def test_espn_two_week_rounds_and_median():
+    espn = _espn_playoffs(current_week=17, median_scoring=True)
+    espn.settings.matchup_periods.update({"15": [15, 16], "16": [17, 18]})
+    league, _ = league_from_espn(espn, PLAYERS, 2026)
+    assert league.bracket_rounds == [[15, 16], [17, 18]]
+    # Round 1 (weeks 15-16) is done; ESPN's two-week total goes on its first week.
+    assert league.actual_scores == {("1", 15): 120.0, ("1", 16): 0.0,
+                                    ("2", 15): 110.0, ("2", 16): 0.0}
+    assert league.median_game
+
+
+def test_espn_rounds_without_a_period_map():
+    espn = _espn_playoffs(playoff_teams=6, team_count=8, playoff_matchup_period_length=1)
+    espn.settings.matchup_periods = {}
+    league, _ = league_from_espn(espn, PLAYERS, 2026)
+    assert league.bracket_rounds == [[15], [16], [17]]

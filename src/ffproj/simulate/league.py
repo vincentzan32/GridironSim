@@ -55,10 +55,21 @@ class League:
     # Players ruled out (OUT / IR) for the current week only; later weeks assume they play.
     unavailable_now: set = field(default_factory=set)
     notes: list = field(default_factory=list)  # warnings, e.g. non-standard scoring
-    # Fantasy playoff weeks, one per bracket round (empty = don't simulate the bracket).
+    # Every fantasy playoff week, in order (empty = don't simulate the bracket).
     playoff_weeks: list = field(default_factory=list)
+    # Weeks in each bracket round, e.g. [[15], [16, 17]] for a two-week final. Empty means
+    # one week per round (each entry of playoff_weeks is a round). See `bracket_rounds`.
+    playoff_rounds: list = field(default_factory=list)
+    # Bracket pairings: False = fixed bracket (seed 1 meets the 4v5 winner), True = re-seed
+    # every round (best remaining seed meets the worst).
+    reseed: bool = False
+    # "Median" scoring: each regular-season week every team also plays the league median,
+    # an extra win for a top-half score.
+    median_game: bool = False
     # Real scores for completed playoff weeks: {(team_id, week): points}.
     actual_scores: dict = field(default_factory=dict)
+    # Points so far in the current week, {player_id: points} (Sleeper; empty if unknown).
+    live_points: dict = field(default_factory=dict)
     # Roster rules (Sleeper). starter_slots keeps the platform's slot order.
     starter_slots: list = field(default_factory=list)
     bench_slots: int | None = None
@@ -80,6 +91,11 @@ class League:
     @property
     def trades_open(self) -> bool:
         return self.trade_deadline is None or self.current_week <= self.trade_deadline
+
+    @property
+    def bracket_rounds(self) -> list[list[int]]:
+        """Weeks per bracket round: playoff_rounds, or one week per round."""
+        return self.playoff_rounds or [[w] for w in self.playoff_weeks]
 
     def team(self, team_id: str) -> Team:
         return next(t for t in self.teams if t.team_id == team_id)

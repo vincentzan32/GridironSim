@@ -1,6 +1,7 @@
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import { GamesChart, RangeAxis, RangeBar, RangeKey } from '../components/charts'
+import { PlayerStats } from '../components/PlayerStats'
 import { OwnerTag } from '../components/owners'
 import { EmptyState, ErrorBox, Icon, Loading, PageTitle, PlayerSearch, PositionBadge, StatTile } from '../components/ui'
 import { pts, useAsync, useWidth } from '../hooks'
@@ -15,6 +16,7 @@ export default function Player() {
   const { scoring } = useLeague()
   const d = detail.data
   const head = d?.projection ?? d?.upcoming[0]
+  const who = d?.player ?? head  // injured and retired players have stats but no projection
   const domain: [number, number] = [
     Math.min(0, ...(d?.upcoming ?? []).map((u) => u.quantiles['0.10'])),
     Math.max(10, ...(d?.upcoming ?? []).map((u) => u.quantiles['0.90'])),
@@ -31,19 +33,25 @@ export default function Player() {
       <div className="mb-6 max-w-md"><PlayerSearch onSelect={(p) => nav(`/player/${p.player_id}`)} placeholder="Search any player…" /></div>
       {!id && (
         <EmptyState icon={<Icon.search />} title="Look up a player">
-          See a player's projection for every remaining week, their range of outcomes and recent scoring.
+          See a player's projections and range of outcomes, season stats, and how close our past projections came.
           Or browse the <Link to="/" className="font-medium text-[var(--accent)]">projections</Link>.
         </EmptyState>
       )}
       {detail.error && <ErrorBox error={detail.error} />}
       {id && !d && !detail.error && <Loading label="Loading player…" />}
-      {d && !head && <EmptyState icon={<Icon.alert />} title="No projections">This player has no remaining projected games.</EmptyState>}
+      {d && who && (
+        <PageTitle
+          eyebrow={<span className="flex items-center gap-2"><PositionBadge pos={who.position} /><span>{who.team}</span>
+            {d.player?.age != null && <span>Age {Math.floor(d.player.age)}</span>}
+            {id && <OwnerTag owners={owners} playerId={id} long />}</span>}
+          title={who.name ?? 'Player'} />
+      )}
+      {d && !head && (
+        <p className="card mb-5 px-5 py-4 text-sm" role="note"><strong>No projection right now.</strong>{' '}
+          <span className="muted">Injured, on a bye, off an active roster, or out of games. Stats are below.</span></p>
+      )}
       {d && head && (
         <>
-          <PageTitle
-            eyebrow={<span className="flex items-center gap-2"><PositionBadge pos={head.position} /><span>{head.team}</span>
-              {id && <OwnerTag owners={owners} playerId={id} long />}</span>}
-            title={head.name ?? 'Player'} />
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-5">
             <section className="card p-5 sm:p-6 lg:col-span-3">
               <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
@@ -110,6 +118,7 @@ export default function Player() {
           </div>
         </>
       )}
+      {d && who && id && <div className="mt-5"><PlayerStats id={id} position={who.position ?? ''} /></div>}
     </div>
   )
 }
