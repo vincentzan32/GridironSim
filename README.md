@@ -1,4 +1,4 @@
-# fantasy-fb-projections
+# GridironSim
 
 ML-powered fantasy football projections with Monte Carlo start/sit, trade, and playoff-odds
 simulation. Built for an 8-team full-PPR Sleeper league, and anyone can connect their own
@@ -7,7 +7,7 @@ League shape comes from the platform: any number of teams, any playoff size, lin
 (superflex, extra flexes, K/DEF), one- or two-week playoff rounds, re-seeding and median
 scoring.
 
-**Live app:** https://fantasy-fb-projections.vercel.app
+**Live app:** https://gridironsim.vercel.app
 
 ![Weekly projections](docs/screenshots/rankings.png)
 
@@ -41,30 +41,30 @@ The model was trained on 2018–2023, tuned on 2024, and evaluated **once** on 2
 
 | Position | Model MAE | Last-3 MAE | Season-avg MAE | Model RMSE | Best baseline RMSE | Model Spearman | Best baseline Spearman |
 |---|---|---|---|---|---|---|---|
-| **All** | **4.09** | 4.68 | 4.44 | **5.94** | 6.38 | **0.64** | 0.59 |
-| QB | **6.04** | 6.86 | 6.63 | **7.70** | 8.65 | **0.52** | 0.44 |
-| RB | **4.10** | 4.66 | 4.31 | **6.11** | 6.40 | **0.73** | 0.71 |
-| WR | **3.96** | 4.53 | 4.38 | **5.76** | 6.18 | **0.67** | 0.61 |
-| TE | **3.32** | 3.85 | 3.59 | **4.96** | 5.25 | **0.64** | 0.59 |
+| **All** | **4.03** | 4.68 | 4.44 | **5.84** | 6.38 | **0.65** | 0.59 |
+| QB | **5.91** | 6.86 | 6.63 | **7.59** | 8.65 | **0.53** | 0.44 |
+| RB | **4.04** | 4.66 | 4.31 | **5.99** | 6.40 | **0.75** | 0.71 |
+| WR | **3.92** | 4.53 | 4.38 | **5.66** | 6.18 | **0.68** | 0.62 |
+| TE | **3.29** | 3.86 | 3.60 | **4.90** | 5.26 | **0.65** | 0.59 |
 
 Kickers and team defenses have their own smaller model (same split, same baselines):
 
 | Position | Model MAE | Last-3 MAE | Season-avg MAE | Model RMSE | Best baseline RMSE | Model Spearman | Best baseline Spearman |
 |---|---|---|---|---|---|---|---|
-| K | **3.84** | 4.39 | 4.16 | **4.80** | 5.23 | **0.14** | 0.12 |
-| DEF | **4.74** | 5.40 | 5.10 | **5.94** | 6.55 | **0.29** | 0.08 |
+| K | **3.86** | 4.39 | 4.16 | **4.81** | 5.23 | **0.13** | 0.12 |
+| DEF | **4.71** | 5.40 | 5.10 | **5.94** | 6.55 | **0.28** | 0.08 |
 
 Points use the league's scoring (full PPR, interceptions −1, Sleeper's standard K and DEF
 scoring).
 
-- **MAE 7.9% and RMSE 6.9% better than the best baseline.** Among fantasy-relevant
-  players (roughly the startable pool each week), MAE is 8.2% better.
-- **K/DEF: MAE 7.3% better.** Week-to-week rankings are noisy for every method, but the
+- **MAE 9.2% and RMSE 8.4% better than the best baseline.** Among fantasy-relevant
+  players (roughly the startable pool each week), MAE is 9.2% better.
+- **K/DEF: MAE 7.4% better.** Week-to-week rankings are noisy for every method, but the
   model's Vegas and matchup features rank defenses far better than recent averages do.
 - **Spearman** is the rank correlation within position each week. It matters most for
   start/sit, which is a ranking problem.
-- **Uncertainty is calibrated:** the 80% interval contains 80.2% of actual 2025 outcomes,
-  and the 50% interval contains 51.3%.
+- **Uncertainty is calibrated:** the 80% interval contains 80.4% of actual 2025 outcomes,
+  and the 50% interval contains 51.1%.
 - MAE is reported for the median model and RMSE for the mean model, because each model
   minimizes that metric (explained below).
 
@@ -73,9 +73,9 @@ Every scoring format has its own model set, trained and tested the same way
 
 | Format | Model MAE | Best baseline MAE | Better by | 80% interval coverage |
 |---|---|---|---|---|
-| Full PPR | **5.85** | 6.38 | 8.2% | 80.2% |
-| Half PPR | **5.37** | 5.88 | 8.7% | 79.3% |
-| Standard | **4.95** | 5.50 | 10.0% | 78.8% |
+| Full PPR | **5.79** | 6.38 | 9.2% | 80.4% |
+| Half PPR | **5.31** | 5.88 | 9.7% | 80.0% |
+| Standard | **4.90** | 5.50 | 10.9% | 79.2% |
 
 Full report with plots: [`reports/backtest.md`](reports/backtest.md).
 
@@ -92,7 +92,7 @@ flowchart LR
     API --> SIM[Monte Carlo engine]
     SIM --> API
     API --> FE[React frontend]
-    CRON[Weekly GitHub Actions job<br/>scripts/refresh.py] -.-> NFL
+    CRON[Scheduled GitHub Actions job<br/>scripts/refresh.py] -.-> NFL
 ```
 
 ```
@@ -103,7 +103,7 @@ src/ffproj/
   simulate/  quantile sampling, lineups, start/sit, playoff odds, trades
   db/        SQLAlchemy models, idempotent upserts, Alembic migrations
   api/       FastAPI routes, schemas, service layer
-scripts/     ingest, build_features, train, predict, refresh (weekly job)
+scripts/     ingest, build_features, train, predict, refresh (scheduled job)
 frontend/    React + TypeScript + Tailwind, hand-built SVG charts
 ```
 
@@ -148,13 +148,30 @@ drift between training and serving, and a test checks this too. Features include
 - previous-season PPG
 - fantasy points the opponent allows to the position
 - Vegas spread and implied team total, rest days, home/away and age
+- **usage:** expected points from the ffverse opportunity model (what an average player would
+  score from the same targets, carries and throws), as rolling and exponentially weighted
+  averages. Less noisy than points actually scored, because touchdowns are lumpy
+- **role:** rank and share of expected points among the *available* teammates at the
+  position, and how the likely starting QB has played
+- **injuries:** the player's own report and practice status, and the target and carry share
+  left behind by teammates who are out
+
+A teammate counts as out only if he's Out or Doubtful on the final injury report or on a
+reserve list, which is public before kickoff. Game-day inactives aren't used, and a second
+perturbation test covers these features ([context.py](src/ffproj/features/context.py)).
 
 ### Model
 - **One global LightGBM model with position as a feature**, rather than four per-position
   models. It gets 4× the data, and signals like snap share and implied totals mean the same
-  thing at every position. Per-position models were also trained, and the global model won
-  on the validation season (MAE 4.445 vs 4.449), so it was kept.
-- **Time-based split only** (train 2018–23 / validate 2024 / test 2025). A random split
+  thing at every position. Per-position models were compared on 2023 and 2024: error was
+  a tie, and the global model ranked players better in both seasons (Spearman 0.368 vs 0.362
+  and 0.388 vs 0.382), so it was kept.
+- **The mean is a blend:** 60% the average of four LightGBM models that differ only in their
+  random seed, 40% a ridge regression per position. Trees find interactions but predict in
+  steps and wobble with the seed; a linear model is smooth. Averaging them cancels part of
+  each one's error. Weights and tree settings were chosen on 2023 and 2024.
+- **Time-based split only** (train 2018–23 / validate 2024 / test 2025, after refitting on
+  2018–24 with the validated settings). A random split
   would leak future information into training through rolling features and league trends.
 - **Mean vs. median:** fantasy points are right-skewed, so the mean (minimizes squared
   error) sits above the median (minimizes absolute error). The app shows the mean, because
@@ -165,7 +182,7 @@ drift between training and serving, and a test checks this too. Features include
   distribution per position. A boom-or-bust WR gets a wider band than a steady QB.
 - **Conformal calibration:** out of sample the raw quantiles were slightly too narrow (77%
   coverage for a nominal 80%). Each quantile is shifted by the q-th quantile of its
-  residuals on the 2024 validation season. That brought 2025 coverage to 80.2%.
+  residuals on the 2024 validation season. 2025 coverage is 80.4%.
 
 ### Simulation
 - **Sampling:** the 7 quantiles define a piecewise-linear inverse CDF, sampled with
@@ -260,9 +277,12 @@ an overall bucket shared by everyone ([ratelimit.py](src/ffproj/api/ratelimit.py
 - `e2e/mobile.spec.ts` runs on an emulated Pixel 7 and fails if any page scrolls sideways.
 
 ### Known limitations
-- The model predicts points *given the player plays*. Injuries are handled only through
-  roster status: OUT/IR players are skipped for the current week, and players on reserve
-  get no projections until they're activated.
+- The model predicts points *given the player plays*. Players listed Out or Doubtful (on the
+  official report, or by Sleeper when the projections are refreshed) get no projection for
+  the current week, and players on reserve get none until they're activated. A backup who is
+  active but unlikely to play is still projected as if he will.
+- Injury features are only as fresh as the last refresh: Tuesday's projections come before
+  the week's final injury report.
 - The three format models are trained independently, so the gap between a player's
   full-PPR and half-PPR projections is close to, but not exactly, half the player's expected
   catches.
@@ -337,7 +357,7 @@ login credentials, so keep them out of git.
 ## Deploy
 
 The live site runs on free tiers only: **Vercel** (the React site plus the API as a Python
-serverless function), **Neon** Postgres, and **GitHub Actions** for the weekly refresh.
+serverless function), **Neon** Postgres, and **GitHub Actions** for the refresh.
 
 - **Site and API (Vercel):** [vercel.json](vercel.json) builds `frontend/` into static files
   and sends `/api/*` to [api/index.py](api/index.py), which mounts the FastAPI app at `/api`
@@ -347,8 +367,9 @@ serverless function), **Neon** Postgres, and **GitHub Actions** for the weekly r
   and local data out of uploads.
 - **Database (Neon):** load it once from a local database with
   `pg_dump --no-owner --no-acl ffproj | psql "<neon direct url>"`, then `alembic upgrade head`.
-- **Weekly refresh:** [.github/workflows/refresh.yml](.github/workflows/refresh.yml) runs
-  `scripts/refresh.py` on Tuesdays at 12:00 UTC (after Monday Night Football) against the
+- **Refresh:** [.github/workflows/refresh.yml](.github/workflows/refresh.yml) runs
+  `scripts/refresh.py` on Tuesdays at 12:00 UTC (after Monday Night Football) and on
+  Saturdays and Sundays at 10:00 UTC (after the final injury reports) against the
   `PROD_DATABASE_URL` repository secret; it can also be run by hand from the Actions tab.
 - **Vercel environment variables:** `DATABASE_URL` (Neon's pooled URL), `LEAGUE_PLATFORM`,
   `LEAGUE_ID`, `MY_TEAM`, `GEMINI_API_KEY`, `SHARED_RATE_LIMITS=true`,

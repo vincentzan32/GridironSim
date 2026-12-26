@@ -72,7 +72,8 @@ class Service:
     def projection_status(self, scoring: str = DEFAULT_FORMAT
                           ) -> tuple[int | None, list[int], str | None, str | None]:
         """(season, weeks with projections, model_version, updated_at) of the stored batch
-        in one scoring format."""
+        in one scoring format. Weeks whose games are all finished are left out: their
+        projections stay in the table as a record, but the app moves on to the next week."""
         with self.engine.connect() as conn:
             row = conn.execute(text(
                 "select season, max(model_version), max(created_at) from projections "
@@ -83,6 +84,14 @@ class Service:
             weeks = [r[0] for r in conn.execute(text(
                 "select distinct week from projections where season = :s and scoring = :f "
                 "order by week"), {"s": row[0], "f": scoring})]
+            played, unplayed = conn.execute(text(
+                "select max(week) filter (where home_score is not null), "
+                "min(week) filter (where home_score is null) from games "
+                "where season = :s and game_type = 'REG'"), {"s": row[0]}).one()
+        if unplayed is not None:
+            weeks = [w for w in weeks if w >= unplayed] or weeks[-1:]
+        elif played is not None:  # season over: keep showing the last projected week
+            weeks = weeks[-1:]
         return int(row[0]), weeks, row[1], str(row[2])
 
     def scoring_formats(self) -> list[str]:

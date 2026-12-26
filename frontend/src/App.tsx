@@ -36,7 +36,7 @@ export default function App() {
         <MenuBar>
           <NavLink to="/" className="mr-3 flex shrink-0 items-center gap-2.5">
             <Logo />
-            <span className="hidden text-[15px] font-bold tracking-tight sm:inline">FF Projections</span>
+            <span className="hidden text-[15px] font-bold tracking-tight sm:inline">GridironSim</span>
           </NavLink>
           {/* The full row of pages from 1024px up; smaller screens get the menu button. */}
           <nav aria-label="Pages" className="hidden flex-1 gap-0.5 lg:flex">

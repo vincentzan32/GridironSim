@@ -27,7 +27,8 @@ def main() -> None:
     for fmt in args.formats:
         start = time.time()
         history = tables.history_for(fmt)
-        df = build_features(training_targets(history), history, tables.games, tables.players)
+        df = build_features(training_targets(history), history, tables.games, tables.players,
+                            roster_weeks=tables.roster_weeks, injuries=tables.injuries)
         out = features_path(fmt)
         df.to_parquet(out, index=False)
         cols = feature_columns(df)
