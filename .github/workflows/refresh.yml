@@ -1,10 +1,12 @@
-name: Weekly refresh
+name: Refresh projections
 
 # Pull the latest nflverse stats and re-project the coming weeks into the live database.
-# Tuesdays 12:00 UTC, after Monday Night Football; also runnable by hand (Actions tab).
+# Tuesdays 12:00 UTC, after Monday Night Football; Saturdays and Sundays 10:00 UTC, after the
+# final injury reports; also runnable by hand (Actions tab).
 on:
   schedule:
     - cron: "0 12 * * 2"
+    - cron: "0 10 * * 0,6"
   workflow_dispatch:
 
 jobs:

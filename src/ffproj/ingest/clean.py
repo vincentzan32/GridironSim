@@ -37,6 +37,16 @@ DEF_STAT_COLUMNS = [
     "def_tds", "def_safeties", "def_blocked_kicks", "def_points_allowed",
 ]
 
+# Expected points from the ffverse opportunity model: our name -> theirs (full PPR).
+EXPECTED_COLUMNS = {
+    "x_points": "total_fantasy_points_exp", "x_rec_points": "rec_fantasy_points_exp",
+    "x_rush_points": "rush_fantasy_points_exp", "x_pass_points": "pass_fantasy_points_exp",
+    "x_tds": "total_touchdown_exp", "x_receptions": "receptions_exp",
+}
+REPORT_STATUS = {"Questionable": 1, "Doubtful": 2, "Out": 3}
+PRACTICE_STATUS = {"Full Participation in Practice": 1, "Limited Participation in Practice": 2,
+                   "Did Not Participate In Practice": 3}
+
 # nflverse uses today's team codes in player stats but the code of the day in schedules
 # (the Raiders are OAK in 2018-19). Normalise so both sides of a join agree.
 TEAM_CODE_FIXES = {"OAK": "LV", "SD": "LAC", "STL": "LA"}
@@ -74,6 +84,42 @@ def clean_player_weeks(raw: pd.DataFrame, rules: ScoringRules | None = None) -> 
     # reindex (not df[keep]) so a stat column missing upstream becomes NaN instead of crashing
     df = df.reindex(columns=keep)
     return df.drop_duplicates(subset=["player_id", "season", "week", "season_type"], keep="last")
+
+
+def add_expected_points(player_weeks: pd.DataFrame, opportunity: pd.DataFrame) -> pd.DataFrame:
+    """Attach expected points to offensive player-weeks.
+
+    A player with no row in a game the model covers had no targets, carries or throws: 0.
+    A game it doesn't cover yet (it can lag the box scores) stays missing, not 0.
+    """
+    opp = opportunity[opportunity["player_id"].notna()].rename(
+        columns={v: k for k, v in EXPECTED_COLUMNS.items()})
+    cols = list(EXPECTED_COLUMNS)
+    opp = opp.drop_duplicates(["player_id", "game_id"])[["player_id", "game_id", *cols]]
+    out = player_weeks.drop(columns=cols, errors="ignore").merge(
+        opp, on=["player_id", "game_id"], how="left")
+    covered = out["game_id"].isin(opp["game_id"])
+    out[cols] = out[cols].astype(float)
+    out.loc[covered, cols] = out.loc[covered, cols].fillna(0.0)
+    return out
+
+
+def clean_injuries(raw: pd.DataFrame) -> pd.DataFrame:
+    """The last injury report each player appeared on, per regular-season week.
+
+    injury_report: 0 not listed, 1 questionable, 2 doubtful, 3 out.
+    practice_report: 0 not listed, 1 full, 2 limited, 3 did not practice.
+    """
+    df = raw[raw["gsis_id"].notna() & (raw["game_type"] == "REG")]
+    if "date_modified" in df:  # some seasons' files have no timestamp (2026 doesn't)
+        df = df.sort_values("date_modified", kind="stable")
+    df = df.drop_duplicates(["gsis_id", "season", "week"], keep="last")
+    return pd.DataFrame({
+        "player_id": df["gsis_id"], "season": df["season"].astype(int),
+        "week": df["week"].astype(int),
+        "injury_report": df["report_status"].map(REPORT_STATUS).fillna(0).astype(int),
+        "practice_report": df["practice_status"].map(PRACTICE_STATUS).fillna(0).astype(int),
+    }).reset_index(drop=True)
 
 
 def clean_kicker_weeks(raw: pd.DataFrame, rules: ScoringRules | None = None) -> pd.DataFrame:

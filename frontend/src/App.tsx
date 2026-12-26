@@ -6,7 +6,9 @@ import { TooltipProvider } from './components/Tooltip'
 import { Icon, Logo, ThemeToggle } from './components/ui'
 import { useAsync } from './hooks'
 import { useLeague } from './league'
+import Accuracy from './pages/Accuracy'
 import Advisor from './pages/Advisor'
+import Draft from './pages/Draft'
 import Player from './pages/Player'
 import Playoffs from './pages/Playoffs'
 import Rankings from './pages/Rankings'
@@ -20,6 +22,8 @@ const NAV = [
   ['/trade', 'Trade'],
   ['/playoffs', 'Playoffs'],
   ['/advisor', 'Advisor'],
+  ['/draft', 'Draft'],
+  ['/accuracy', 'Accuracy'],
 ] as const
 
 const linkClass = (isActive: boolean) => isActive
@@ -36,13 +40,13 @@ export default function App() {
         <MenuBar>
           <NavLink to="/" className="mr-3 flex shrink-0 items-center gap-2.5">
             <Logo />
-            <span className="hidden text-[15px] font-bold tracking-tight sm:inline">FF Projections</span>
+            <span className="hidden text-[15px] font-bold tracking-tight sm:inline">GridironSim</span>
           </NavLink>
           {/* The full row of pages from 1024px up; smaller screens get the menu button. */}
           <nav aria-label="Pages" className="hidden flex-1 gap-0.5 lg:flex">
             {NAV.map(([to, label]) => (
               <NavLink key={to} to={to} end={to === '/'}
-                className={({ isActive }) => `whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${linkClass(isActive)}`}>
+                className={({ isActive }) => `whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-medium transition-colors ${linkClass(isActive)}`}>
                 {label}
               </NavLink>
             ))}
@@ -70,11 +74,13 @@ export default function App() {
             <Route path="/trade" element={<Trade />} />
             <Route path="/playoffs" element={<Playoffs />} />
             <Route path="/advisor" element={<Advisor />} />
+            <Route path="/draft" element={<Draft />} />
+            <Route path="/accuracy" element={<Accuracy />} />
           </Routes>
         </div>
       </main>
       <footer className="faint mx-auto max-w-6xl border-t px-4 py-6 text-xs" style={{ borderColor: 'var(--border)' }}>
-        Projections from a LightGBM model trained on 2018–2025 NFL data (nflverse). Odds from 10,000 Monte Carlo simulations.
+        Projections average our own model (trained on NFL data since 2018, from nflverse), Sleeper and ESPN. Odds from 10,000 Monte Carlo simulations.
         {meta.data && <> Model {meta.data.model_version}.</>}
       </footer>
     </TooltipProvider>

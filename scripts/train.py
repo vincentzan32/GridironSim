@@ -4,8 +4,9 @@ kicker/defense model shared by all formats.
 
 Split (time-based, never random):
     train  2018-2023   fit
-    valid  2024        early stopping + choose global vs per-position model
-    test   2025        touched once, for the reported numbers
+    valid  2024        early stopping + calibration (and, with 2023, global vs per-position)
+    test   2025        for the reported numbers, by a model refit on 2018-2024 with the
+                       iteration counts and calibration found above
 Production model: refit on every completed week (2018 through the current season so far)
 with the iteration counts found by early stopping.
 
@@ -32,7 +33,12 @@ from ffproj.config import (  # noqa: E402
 from ffproj.features.build import feature_columns, special_feature_columns  # noqa: E402
 from ffproj.models import evaluate as ev  # noqa: E402
 from ffproj.models.baselines import last3_baseline, season_avg_baseline  # noqa: E402
-from ffproj.models.train import QUANTILES, calibrate, fit_model_set  # noqa: E402
+from ffproj.models.train import (  # noqa: E402
+    OFFENSE_PARAMS,
+    QUANTILES,
+    calibrate,
+    fit_model_set,
+)
 
 TRAIN_END, VALID, TEST = 2023, 2024, 2025
 PRODUCTION_DIR = PROJECT_ROOT / "model_artifacts" / "current"
@@ -47,14 +53,14 @@ def main() -> None:
 
     r = results["ppr"]
     write_report(r["all_rows"], r["rel_rows"], r["calib"], r["cov80"], r["cov50"],
-                 r["candidates"], r["chosen"], r["ms"], r["test"], r["n_features"],
+                 r["candidates"], r["ms"], r["test"], r["n_features"],
                  special_md, formats_md(results))
 
     version = f"lgbm-{date.today():%Y%m%d}"
     (PRODUCTION_DIR / "version.json").write_text(json.dumps(
-        {"model_version": version, "model_type": r["chosen"],
+        {"model_version": version, "model_type": "global",
          "trained_through": r["trained_through"], "test_mae": r["test_mae"],
-         "formats": {f: {"model_type": x["chosen"], "test_mae": x["test_mae"]}
+         "formats": {f: {"model_type": "global", "test_mae": x["test_mae"]}
                      for f, x in results.items()}}, indent=2))
     print(f"saved production models {version} -> {PRODUCTION_DIR}")
 
@@ -77,21 +83,18 @@ def train_offense(fmt: str) -> dict:
     print(f"train {len(train):,}  valid {len(valid):,}  test {len(test):,}  "
           f"features {len(features)}")
 
-    # --- Model selection on the validation season -------------------------------------
-    candidates = {}
-    for per_pos in (False, True):
-        name = "per-position" if per_pos else "global"
-        ms = fit_model_set(train, features, per_pos, valid=valid)
-        p = ms.predict(valid)["mean"]
-        candidates[name] = (ms, ev.mae(valid[Y], p))
-        print(f"valid MAE {name}: {candidates[name][1]:.3f}")
-    chosen = min(candidates, key=lambda k: candidates[k][1])
-    ms = candidates[chosen][0]
-    print(f"chosen: {chosen}")
+    # --- Early stopping and calibration on the validation season -------------------------
+    ms = fit_model_set(train, features, False, valid=valid, params=OFFENSE_PARAMS, blend=True)
+    candidates = compare_structures(df, features) if fmt == "ppr" else None
     offsets = calibrate(ms, valid)
     print("quantile offsets (from valid):", {k: round(v, 2) for k, v in offsets.items()})
 
-    # --- Test season: evaluated once -----------------------------------------------------
+    # --- Test season ----------------------------------------------------------------------
+    # Refit including 2024, as production does: in 2025 last season's games are available.
+    rounds = {k: max(50, int(v * 1.1)) for k, v in ms.best_iterations().items()}
+    ms = fit_model_set(df[df.season < TEST], features, False, rounds=rounds,
+                       params=OFFENSE_PARAMS, blend=True)
+    ms.quantile_offsets = offsets
     preds = ms.predict(test)
     test["pred_model"] = preds["mean"]
     for c in preds.columns:
@@ -100,6 +103,9 @@ def train_offense(fmt: str) -> dict:
     cols = {"LightGBM": "pred_model", "LightGBM median": "q0.50",
             "Last-3 avg": "pred_last3",
             "Season avg": "pred_season_avg"}
+    # Kept so other sources can be scored on exactly these player-games.
+    test[["player_id", "position", "season", "week", Y, *cols.values()]].to_parquet(
+        ARTIFACTS_DIR / f"test_predictions_{fmt}.parquet", index=False)
     all_rows = ev.metrics_table(test, cols)
     rel = test[ev.relevant_mask(test)]
     rel_rows = ev.metrics_table(rel, cols)
@@ -114,19 +120,36 @@ def train_offense(fmt: str) -> dict:
     cov50 = ev.coverage(test[Y], test["q0.25"], test["q0.75"])
 
     # --- Production fit on every completed week ----------------------------------------
-    rounds = {k: max(50, int(v * 1.1)) for k, v in ms.best_iterations().items()}
     full = df[df.season >= 2018]
-    prod = fit_model_set(full, features, chosen == "per-position", rounds=rounds)
+    prod = fit_model_set(full, features, False, rounds=rounds, params=OFFENSE_PARAMS,
+                         blend=True)
     prod.quantile_offsets = offsets  # learned on 2024 by the backtest model
     prod.save(PRODUCTION_DIR / fmt)
     print(f"saved {fmt} model -> {PRODUCTION_DIR / fmt}")
     last = int(full.season.max())
     return {"all_rows": all_rows, "rel_rows": rel_rows, "calib": calib, "cov80": cov80,
-            "cov50": cov50, "candidates": candidates, "chosen": chosen, "ms": ms,
+            "cov50": cov50, "candidates": candidates, "ms": ms,
             "test": test, "n_features": len(features),
             "trained_through": f"{last} wk {int(full[full.season == last].week.max())}",
             "test_mae": float(all_rows.query("position=='ALL' and model=='LightGBM'")
                               .mae.iloc[0])}
+
+
+def compare_structures(df: pd.DataFrame, features: list[str]) -> pd.DataFrame:
+    """One global model vs one per position, on two walk-forward seasons (each trained on
+    everything before it). One season isn't enough: the two differ by about 0.01 MAE."""
+    rows = []
+    for season in (VALID - 1, VALID):
+        tr, va = df[df.season < season], df[df.season == season].copy()
+        for name, per_pos in (("global", False), ("per-position", True)):
+            ms = fit_model_set(tr, features, per_pos, valid=va, params=OFFENSE_PARAMS,
+                               blend=True)
+            va["p"] = ms.predict(va)["mean"]
+            rel = va[ev.relevant_mask(va)]
+            rows.append({"season": season, "model": name, "MAE": ev.mae(va[Y], va.p),
+                         "relevant MAE": ev.mae(rel[Y], rel.p),
+                         "relevant Spearman": ev.weekly_spearman(rel, "p")})
+    return pd.DataFrame(rows).round(3)
 
 
 def formats_md(results: dict) -> str:
@@ -136,7 +159,7 @@ def formats_md(results: dict) -> str:
         a = r["rel_rows"][r["rel_rows"].position == "ALL"].set_index("model")
         md, m = a.loc["LightGBM median"], a.loc["LightGBM"]
         best = min(a.loc["Last-3 avg", "mae"], a.loc["Season avg", "mae"])
-        rows.append({"format": FORMAT_LABELS[fmt], "model": r["chosen"],
+        rows.append({"format": FORMAT_LABELS[fmt],
                      "MAE (median)": f"{md.mae:.3f}", "best baseline MAE": f"{best:.3f}",
                      "MAE gain": f"{(best - md.mae) / best:.1%}",
                      "Spearman": f"{m.spearman:.3f}",
@@ -209,7 +232,7 @@ def _fmt_table(t: pd.DataFrame) -> str:
     return t.to_markdown(index=False)
 
 
-def write_report(all_rows, rel_rows, calib, cov80, cov50, candidates, chosen, ms, test,
+def write_report(all_rows, rel_rows, calib, cov80, cov50, candidates, ms, test,
                  n_features, special_md="", formats_section="") -> None:
     REPORTS_DIR.mkdir(exist_ok=True)
     _plot_mae(all_rows, rel_rows)
@@ -228,7 +251,6 @@ def write_report(all_rows, rel_rows, calib, cov80, cov50, candidates, chosen, ms
                 f"- Weekly within-position Spearman **{m.spearman:.3f}** vs "
                 f"{l3.spearman:.3f} (last-3) / {sa.spearman:.3f} (season avg)")
 
-    cand = "\n".join(f"| {k} | {v[1]:.3f} |" for k, v in candidates.items())
     md = f"""# Backtest report
 
 Generated {date.today():%Y-%m-%d} by `scripts/train.py`.
@@ -237,18 +259,16 @@ Generated {date.today():%Y-%m-%d} by `scripts/train.py`.
 - **Target:** full-PPR fantasy points for one player in one regular-season game (half-PPR
   and standard models are summarized at the end).
 - **Split (time-based):** train 2018-{TRAIN_END}, validate {VALID}, test {TEST}.
-  The test season is used once, for the numbers below.
+  The model tested on {TEST} is refit on 2018-{VALID} with the settings chosen on {VALID}.
 - **Features:** {n_features}, all computed from games strictly before the predicted week
   (enforced by `tests/test_features.py::test_no_leakage...`).
 - **Rows:** every player-game where the player recorded a stat. The model predicts points
-  *given that the player plays*; injuries/inactives are not modelled.
+  *given that the player plays*. Injury reports are features, for him and his teammates.
 
-## Model selection (validation season {VALID}, mean-model MAE)
-| model | valid MAE |
-|---|---|
-{cand}
+## Model selection (seasons {VALID - 1} and {VALID}, each trained on the seasons before it)
+{candidates.to_markdown(index=False)}
 
-Chosen: **{chosen}**.
+Chosen: **global** (position is a feature). Error is a tie; it ranks players better.
 
 ## Test season {TEST}: all player-games
 {headline(all_rows)}
@@ -265,10 +285,11 @@ baseline (selection never looks at the outcome).
 
 ![MAE by position](mae_by_position.png)
 
-**Which point estimate?** The mean model (L2 loss) is the projection the app shows and the
-simulations use, because expected points are what add up across a lineup. Fantasy points
-are right-skewed, so the mean sits above the median; that costs some MAE, which is why the
-median model (q0.50) is listed for an apples-to-apples MAE comparison.
+**Which point estimate?** The mean model (LightGBM seeds blended with a ridge regression)
+is the projection the app shows and the simulations use, because expected points are what
+add up across a lineup. Fantasy points are right-skewed, so the mean sits above the median;
+that costs some MAE, which is why the median model (q0.50) is listed for an apples-to-apples
+MAE comparison.
 
 ## Uncertainty (quantile regression + conformal calibration)
 Quantile models are shifted by per-quantile offsets learned on the {VALID} validation

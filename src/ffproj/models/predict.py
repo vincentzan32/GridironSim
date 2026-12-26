@@ -7,18 +7,23 @@ Projections are stored per format.
 """
 
 import json
+import logging
 
 import pandas as pd
 from sqlalchemy import Engine, text
 
-from ffproj.config import DEFAULT_FORMAT, PROJECT_ROOT, SCORING_FORMATS
+from ffproj.config import DEFAULT_FORMAT, POSITIONS, PROJECT_ROOT, SCORING_FORMATS
 from ffproj.db.models import Projection
 from ffproj.db.upsert import upsert_df
 from ffproj.features.build import build_features, inference_targets
+from ffproj.features.context import DOUBTFUL
 from ffproj.features.load import Tables, load_tables
+from ffproj.ingest.sleeper_players import OUT_STATUSES, load_directory
+from ffproj.models.blend import blend, market_wide
 from ffproj.models.book import load_book  # noqa: F401  (re-exported)
 from ffproj.models.train import ModelSet, target_names
 
+log = logging.getLogger(__name__)
 PRODUCTION_DIR = PROJECT_ROOT / "model_artifacts" / "current"
 
 
@@ -44,8 +49,9 @@ class ProductionModel:
         return pd.concat(parts).sort_index()
 
 
-def available_formats(root=PRODUCTION_DIR) -> list[str]:
+def available_formats() -> list[str]:
     """Scoring formats that have a trained offense model."""
+    root = PRODUCTION_DIR
     return [f for f in SCORING_FORMATS if (root / f / "meta.json").exists()]
 
 
@@ -67,6 +73,56 @@ def next_week(games: pd.DataFrame) -> tuple[int, int]:
     return int(first["season"]), int(first["week"])
 
 
+def add_current_outs(tables: Tables, season: int, week: int,
+                     directory: pd.DataFrame | None) -> None:
+    """Mark players Sleeper lists as out (Out, IR, suspended...) as out for `week`.
+
+    The official report only comes out at the end of the week and leaves out players on
+    injured reserve, so on a Tuesday this is how we know who isn't playing. Later weeks are
+    untouched: nobody knows return dates.
+    """
+    if directory is None or directory.empty:
+        return
+    status = directory["injury_status"]
+    out = directory[status.isin(OUT_STATUSES | {"Doubtful"})]
+    ids = tables.players.dropna(subset=["sleeper_id"]).drop_duplicates("sleeper_id")
+    gsis = out["sleeper_id"].map(ids.set_index("sleeper_id")["gsis_id"]).dropna().unique()
+    inj = tables.injuries
+    if inj is None:
+        inj = pd.DataFrame(columns=["player_id", "season", "week", "injury_report",
+                                    "practice_report"])
+    listed = inj["player_id"].isin(gsis) & (inj["season"] == season) & (inj["week"] == week)
+    keep = inj.copy()
+    keep.loc[listed, "injury_report"] = keep.loc[listed, "injury_report"].clip(lower=DOUBTFUL)
+    new = sorted(set(gsis) - set(inj.loc[listed, "player_id"]))
+    rows = pd.DataFrame({"player_id": new, "season": season, "week": week,
+                         "injury_report": 3, "practice_report": 0})
+    tables.injuries = pd.concat([keep, rows], ignore_index=True) if new else keep
+
+
+def _sleeper_directory() -> pd.DataFrame | None:
+    try:
+        return load_directory()
+    except Exception as e:  # projections without it beat no projections
+        log.warning("Sleeper directory unavailable, using official reports only: %s", e)
+        return None
+
+
+def apply_market(preds: pd.DataFrame, feats: pd.DataFrame, market: pd.DataFrame | None,
+                 season: int, week: int, fmt: str) -> pd.DataFrame:
+    """Blend predictions with the other sites' for that week, where they have any."""
+    if market is None:
+        return preds
+    m = market[(market["season"] == season) & (market["week"] == week)]
+    if m.empty:
+        return preds
+    wide = market_wide(m, fmt).drop(columns=["season", "week"]).set_index("player_id")
+    ids = feats.loc[preds.index, "player_id"]
+    sources = wide.reindex(ids).set_axis(preds.index)
+    offense = feats.loc[preds.index, "position"].astype(str).isin(POSITIONS)
+    return blend(preds, sources, offense)
+
+
 def project_week(tables: Tables, season: int, week: int, model: ProductionModel,
                  fmt: str = DEFAULT_FORMAT) -> pd.DataFrame:
     """Projection rows (mean + quantiles) for every active player with a game that week,
@@ -76,9 +132,10 @@ def project_week(tables: Tables, season: int, week: int, model: ProductionModel,
     """
     history = tables.history_for(fmt)
     targets = inference_targets(season, week, tables.roster_weeks, tables.games,
-                                tables.players)
-    feats = build_features(targets, history, tables.games, tables.players)
-    preds = model.predict(feats)
+                                tables.players, tables.injuries)
+    feats = build_features(targets, history, tables.games, tables.players,
+                           roster_weeks=tables.roster_weeks, injuries=tables.injuries)
+    preds = apply_market(model.predict(feats), feats, tables.market, season, week, fmt)
     feats = feats.loc[preds.index]
     out = feats[["player_id", "player_name", "position", "team", "opponent", "season",
                  "week"]].copy()
@@ -98,13 +155,14 @@ def project_weeks(tables: Tables, season: int, weeks: list[int], model: Producti
     book = {}
     for w in weeks:
         targets = inference_targets(season, w, tables.roster_weeks, tables.games,
-                                    tables.players)
+                                    tables.players, tables.injuries)
         if targets.empty:
             book[w] = pd.DataFrame(columns=["position", "mean"])
             continue
         feats = build_features(targets, tables.history_for(fmt), tables.games,
-                               tables.players, asof=asof)
-        preds = model.predict(feats)
+                               tables.players, asof=asof,
+                               roster_weeks=tables.roster_weeks, injuries=tables.injuries)
+        preds = apply_market(model.predict(feats), feats, tables.market, season, w, fmt)
         feats = feats.loc[preds.index]
         df = pd.concat([feats[["player_id", "player_name", "team", "opponent"]],
                         feats["position"].astype(str), preds], axis=1)
@@ -150,6 +208,7 @@ def run(engine: Engine, season: int | None = None, weeks: list[int] | None = Non
     if season is None or weeks is None:
         season, first = next_week(tables.games)
         weeks = list(range(first, last_week + 1))
+        add_current_outs(tables, season, first, _sleeper_directory())
     books = {}
     for fmt in formats or available_formats():
         model, version = load_production_model(fmt)

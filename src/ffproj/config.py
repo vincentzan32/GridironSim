@@ -81,6 +81,11 @@ def format_rules(fmt: str) -> ScoringRules:
     return LEAGUE_SCORING.model_copy(update={"receptions": SCORING_FORMATS[fmt]})
 
 
+def features_path(fmt: str) -> Path:
+    """Where scripts/build_features.py writes a format's training features."""
+    return ARTIFACTS_DIR / f"features_{fmt}.parquet"
+
+
 def nearest_format(points_per_reception: float) -> str:
     """The format closest to a league's reception scoring (ties go to more PPR)."""
     return min(SCORING_FORMATS,

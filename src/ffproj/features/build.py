@@ -22,6 +22,7 @@ import numpy as np
 import pandas as pd
 
 from ffproj.config import ALL_POSITIONS, DEFAULT_FORMAT, SCORING_FORMATS
+from ffproj.features.context import CONTEXT_FEATURES, DOUBTFUL, add_context, latest_rosters
 
 # Per-game stats we roll. td_total and offense_pct are derived in `prepare_history`.
 ROLL_STATS = [
@@ -54,6 +55,10 @@ def prepare_history(player_weeks: pd.DataFrame, snaps: pd.DataFrame,
     `fantasy_points` (the label and every points feature) is in scoring format `fmt`."""
     h = player_weeks[player_weeks["season_type"] == "REG"].copy()
     h["fantasy_points"] = points_in_format(h, fmt)
+    if "x_receptions" in h:  # expected points are stored in full PPR too
+        off = (1.0 - SCORING_FORMATS[fmt]) * h["x_receptions"]
+        h["x_points"] = h["x_points"] - off
+        h["x_rec_points"] = h["x_rec_points"] - off
     h = h.merge(snaps[["player_id", "game_id", "offense_pct"]],
                 on=["player_id", "game_id"], how="left")
     h["td_total"] = h[["passing_tds", "rushing_tds", "receiving_tds"]].fillna(0).sum(axis=1)
@@ -181,7 +186,9 @@ def _fill_missing_lines(df: pd.DataFrame, games: pd.DataFrame) -> pd.DataFrame:
 
 
 def build_features(targets: pd.DataFrame, history: pd.DataFrame, games: pd.DataFrame,
-                   players: pd.DataFrame, asof: tuple[int, int] | None = None) -> pd.DataFrame:
+                   players: pd.DataFrame, asof: tuple[int, int] | None = None,
+                   roster_weeks: pd.DataFrame | None = None,
+                   injuries: pd.DataFrame | None = None) -> pd.DataFrame:
     """Attach pre-game features to `targets`.
 
     `targets` needs: player_id, position, season, week, game_id, team, opponent
@@ -190,6 +197,9 @@ def build_features(targets: pd.DataFrame, history: pd.DataFrame, games: pd.DataF
     `asof=(season, week)` computes form features as known before that week instead of before
     each row's own week. Used for rest-of-season projections: week 17 projected from today
     should use today's form (and not look like the player sat out 3 games).
+
+    `roster_weeks` and `injuries` tell the role and injury features which teammates are
+    available (see context.py); without them everyone in `targets` counts as healthy.
     """
     tg = targets.copy()
     tg["t"] = _t(tg["season"], tg["week"])
@@ -212,6 +222,8 @@ def build_features(targets: pd.DataFrame, history: pd.DataFrame, games: pd.DataF
     df["games_career"] = df["games_career"].fillna(0)
     df["weeks_since_last_game"] = np.where(new_season, np.nan,
                                            df["ref_week"] - df["last_week"])
+
+    df = add_context(df, history, roster_weeks, injuries)
 
     # Opponent defense vs this position.
     dfn = _defense_rolling(history).rename(columns={"t": "t_join"}).sort_values("t_join")
@@ -244,7 +256,8 @@ def feature_columns(df: pd.DataFrame) -> list[str]:
     extra = ["games_season", "games_career", "weeks_since_last_game", "is_home", "team_spread",
              "total_line", "implied_team_total", "rest_days", "opp_rest_days", "div_game",
              "is_dome", "age", "week", "position"]
-    return [c for c in df.columns if c.startswith(prefixes)] + [c for c in extra if c in df]
+    return ([c for c in df.columns if c.startswith(prefixes)] + [c for c in extra if c in df]
+            + [c for c in CONTEXT_FEATURES if c in df])
 
 
 def special_feature_columns(df: pd.DataFrame) -> list[str]:
@@ -271,18 +284,19 @@ def training_targets(history: pd.DataFrame) -> pd.DataFrame:
 
 
 def inference_targets(season: int, week: int, roster_weeks: pd.DataFrame,
-                      games: pd.DataFrame, players: pd.DataFrame) -> pd.DataFrame:
+                      games: pd.DataFrame, players: pd.DataFrame,
+                      injuries: pd.DataFrame | None = None) -> pd.DataFrame:
     """Rows for an upcoming week: active-roster players whose team has a game that week.
 
-    Each team's roster is its latest published one up to `week`, chosen per team: a team on
-    bye in the newest roster week has no rows that week, and a league-wide "latest week"
-    would drop all of its players from every later week.
+    Players ruled out or doubtful on that week's injury report are left out, so they get no
+    projection that week (later weeks are unaffected).
     """
-    r = roster_weeks[(roster_weeks["season"] == season) & (roster_weeks["week"] <= week)]
-    latest = r.groupby("team")["week"].transform("max")
-    r = r[(r["week"] == latest) & (r["status"] == "ACT")]
-    # A player traded mid-season appears on two teams' latest rosters: keep the newer one.
-    r = r.sort_values("week", ascending=False).drop_duplicates("player_id")
+    r = latest_rosters(season, week, roster_weeks)
+    r = r[r["status"] == "ACT"]
+    if injuries is not None and not injuries.empty:
+        i = injuries[(injuries["season"] == season) & (injuries["week"] == week)
+                     & (injuries["injury_report"] >= DOUBTFUL)]
+        r = r[~r["player_id"].isin(i["player_id"])]
     g = games[(games["season"] == season) & (games["week"] == week)
               & (games["game_type"] == "REG")]
     home = g[["game_id", "home_team", "away_team"]].rename(

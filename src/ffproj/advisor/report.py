@@ -16,9 +16,11 @@ def advise(ctx: AdvisorContext, include_trades: bool = True) -> dict:
         notes.append(f"The trade deadline (week {league.trade_deadline}) has passed, so the "
                      "platform won't process trades this season. Trade ideas are shown for "
                      "reference only.")
-    if ctx.league.current_week in ctx.league.playoff_weeks:
-        notes.append("Playoff weeks: head-to-head win chances need the bracket matchup, "
-                     "which isn't modeled; title odds are.")
+    start_sit = lineup.start_sit(ctx, ev)
+    if ctx.league.current_week in ctx.league.playoff_weeks and start_sit["opponent"] is None:
+        notes.append("No title-bracket game this week: "
+                     + ("you're out of the running." if not row["champion_prob"]
+                        else "you have a bye, or your opponent isn't settled yet."))
     notes.append("Free agents may still be on waivers (claims process on the platform's "
                  "schedule).")
     return {
@@ -32,7 +34,7 @@ def advise(ctx: AdvisorContext, include_trades: bool = True) -> dict:
                    "max_active": league.max_active,
                    "open_spots": ctx.open_roster_spots(),
                    "ir_slots": league.ir_slots, "open_ir_slots": ctx.open_ir_slots()},
-        "start_sit": lineup.start_sit(ctx, ev),
+        "start_sit": start_sit,
         "waivers": waivers.waivers(ctx, ev),
         "streaming": waivers.streaming(ctx, ev),
         "ir": {"open_slots": ctx.open_ir_slots(), "move_to_ir": ir.move_to_ir(ctx),

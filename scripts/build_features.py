@@ -7,14 +7,10 @@ Usage: python scripts/build_features.py [--formats ppr half std]
 import argparse
 import time
 
-from ffproj.config import ARTIFACTS_DIR, SCORING_FORMATS
+from ffproj.config import ARTIFACTS_DIR, SCORING_FORMATS, features_path
 from ffproj.db.session import get_engine
 from ffproj.features.build import build_features, feature_columns, training_targets
 from ffproj.features.load import load_tables
-
-
-def features_path(fmt: str):
-    return ARTIFACTS_DIR / f"features_{fmt}.parquet"
 
 
 def main() -> None:
@@ -27,7 +23,8 @@ def main() -> None:
     for fmt in args.formats:
         start = time.time()
         history = tables.history_for(fmt)
-        df = build_features(training_targets(history), history, tables.games, tables.players)
+        df = build_features(training_targets(history), history, tables.games, tables.players,
+                            roster_weeks=tables.roster_weeks, injuries=tables.injuries)
         out = features_path(fmt)
         df.to_parquet(out, index=False)
         cols = feature_columns(df)

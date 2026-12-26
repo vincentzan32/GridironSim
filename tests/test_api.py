@@ -11,9 +11,25 @@ from ffproj.config import get_settings
 from tests.test_simulate import _league
 
 
-class FakeService(Service):
+class NoDatabase(Service):
+    """The queries behind search, mid-week locking and player info, answered without one."""
+
     def __init__(self):
         super().__init__(None)
+
+    def _unprojected(self, season):  # everyone in the fake leagues is projected
+        return pd.DataFrame(columns=["player_name", "position", "team", "mean"])
+
+    def finished_teams(self, season, week):
+        return frozenset()
+
+    def player_info(self, player_id):
+        return None
+
+
+class FakeService(NoDatabase):
+    def __init__(self):
+        super().__init__()
         self.league_obj, raw_book = _league()
         self._b = {}
         for w, df in raw_book.items():
@@ -144,12 +160,12 @@ def test_league_owners_maps_every_rostered_player(advisor_client):
 
 
 # ----------------------------------------------------------------- advisor
-class AdvisorFakeService(Service):
+class AdvisorFakeService(NoDatabase):
     """The advisor unit tests' 4-team league (bench, IR slot, free agents, an injured
     player, a set lineup) behind the real Service methods."""
 
     def __init__(self):
-        super().__init__(None)
+        super().__init__()
         current = ["a_qb", "a_rb1", "a_rb2", "a_wr1", "a_wr2", "a_te", "a_wr3"]
         self.lg = ta.make_league(starters={"T0": current})
         self.b = ta.make_book()

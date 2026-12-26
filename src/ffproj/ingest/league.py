@@ -451,6 +451,10 @@ def league_from_sleeper(league: dict, rosters: list[dict], users: list[dict],
     actual = {(str(m["roster_id"]), w): float(m.get("points") or 0.0)
               for w in playoff_weeks if w < nfl_week for m in matchups.get(w, [])}
 
+    # Points so far this week. Whether a player's game is over is decided elsewhere.
+    live = {g: float(pts or 0.0) for m in matchups.get(nfl_week, [])
+            for sid, pts in (m.get("players_points") or {}).items() if (g := to_gsis(sid))}
+
     schedule = []
     for week in sorted(w for w in matchups if w <= reg_end):
         pairs: dict[int, list[str]] = {}
@@ -474,7 +478,7 @@ def league_from_sleeper(league: dict, rosters: list[dict], users: list[dict],
         playoff_teams=int(s.get("playoff_teams") or 4), teams=teams, schedule=schedule,
         slots=slots or dict(DEFAULT_SLOTS), tiebreaker="points_for", unavailable_now=out_now,
         playoff_weeks=playoff_weeks, playoff_rounds=sleeper_playoff_rounds(league),
-        actual_scores=actual,
+        actual_scores=actual, live_points=live,
         # Sleeper's playoff_seed_type 1 = re-seed each round; league_average_match 1 = every
         # team also plays the league median each regular-season week.
         reseed=int(s.get("playoff_seed_type") or 0) == 1,
@@ -522,7 +526,8 @@ def fetch_sleeper(league_id: str, players: pd.DataFrame) -> tuple[League, list[d
         same_season = str(state.get("season")) == str(league.get("season"))
         nfl_week = int(state.get("week") or 1) if same_season else reg_end + 1
         weeks = list(range(max(1, nfl_week), reg_end + 1))
-        weeks += [w for w in sleeper_playoff_weeks(league) if w < nfl_week]  # finished rounds
+        # Finished playoff rounds, and the one being played (for points so far).
+        weeks += [w for w in sleeper_playoff_weeks(league) if w <= nfl_week]
         matchups = {w: get(f"/league/{league_id}/matchups/{w}") or [] for w in weeks}
     return league_from_sleeper(league, rosters, users, matchups, nfl_week, players,
                                directory_gsis=_directory_gsis())

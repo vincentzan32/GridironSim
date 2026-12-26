@@ -8,9 +8,15 @@ from ffproj.simulate.league import SLOT_ELIGIBILITY
 RISKY = {"Questionable", "Doubtful"}
 
 
-def opponent(ctx: AdvisorContext, week: int, team_id: str | None = None) -> str | None:
-    """The team `team_id` plays in a regular-season `week`, if the schedule says."""
+def opponent(ctx: AdvisorContext, week: int, team_id: str | None = None,
+             bracket: list[dict] | None = None) -> str | None:
+    """The team `team_id` plays in `week`: from the regular-season schedule, or from the
+    simulated `bracket` in the playoffs once that game's two sides are settled. None for a
+    bye, an eliminated team or an undecided game."""
     tid = team_id or ctx.team_id
+    for g in bracket or []:
+        if week in g["weeks"] and tid in (g["team_a"], g["team_b"]):
+            return g["team_b"] if g["team_a"] == tid else g["team_a"]
     for m in ctx.league.schedule:
         if m.week == week and tid in (m.team_a, m.team_b):
             return m.team_b if m.team_a == tid else m.team_a
@@ -23,7 +29,7 @@ def best_lineup(ctx: AdvisorContext, ev: Evaluator, team_id: str, week: int
     order when it's known."""
     lk = ev.lookups.get(week, {})
     roster = ctx.active_roster(team_id)
-    filled = assign_slots([(lk[p][1], lk[p][0], p) for p in roster if p in lk],
+    filled = assign_slots([(lk[p][-1], lk[p][0], p) for p in roster if p in lk],
                           ctx.league.slots)
     order = ctx.league.starter_slots or list(ctx.league.slots)
     rank = {s: i for i, s in enumerate(dict.fromkeys(order))}
@@ -85,7 +91,7 @@ def start_sit(ctx: AdvisorContext, ev: Evaluator) -> dict:
     best_ids = [p for _, p in best]
     proj = {p: lk[p][1] if p in lk else 0.0 for p in set(best_ids) | {p for p in current if p}}
 
-    opp = opponent(ctx, week)
+    opp = opponent(ctx, week, bracket=ev.odds().attrs["bracket"])
     opp_lineup = ev.lineup(ctx.active_roster(opp), week) if opp else None
 
     def win(lineup):

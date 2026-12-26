@@ -118,10 +118,44 @@ def player_projection(player_id: str, week: int | None = None,
                 for wk, b in sorted(book.items()) if player_id in b.index]
     current = (svc.to_projection(player_id, proj.loc[player_id], season, w)
                if player_id in proj.index else None)
-    if current is None and not upcoming:
-        raise HTTPException(404, f"no projections for player {player_id}")
-    return {"projection": current, "upcoming": upcoming,
+    info = svc.player_info(player_id)
+    if current is None and not upcoming and info is None:
+        raise HTTPException(404, f"no player {player_id}")
+    return {"player": info, "projection": current, "upcoming": upcoming,
             "recent": svc.recent_games(player_id, scoring=scoring)}
+
+
+@router.get("/players/{player_id}/stats", response_model=schemas.PlayerStats)
+def player_stats(player_id: str, season: int | None = Query(None, ge=2018, le=2100),
+                 scoring: str | None = SCORING_Q, svc: Service = Depends(get_service)):
+    """A player's season totals, and one season's game log with what we, Sleeper and ESPN
+    projected for each game."""
+    seasons = svc.seasons_played(player_id, scoring)
+    if not seasons:
+        raise HTTPException(404, f"no games for player {player_id}")
+    season = season or seasons[0]["season"]
+    return {"seasons": seasons, "season": season,
+            "games": svc.game_log(player_id, season, scoring)}
+
+
+@router.get("/accuracy", response_model=schemas.Accuracy)
+def accuracy(season: int | None = Query(None, ge=2018, le=2100),
+             scoring: str | None = SCORING_Q, svc: Service = Depends(get_service)):
+    """Our projections against Sleeper's and ESPN's, on the same games."""
+    current = svc.projection_status()[0]
+    if season is None and current is None:
+        raise HTTPException(503, "no projections stored yet")
+    return svc.accuracy(season or current, scoring)
+
+
+@router.get("/draft/board", response_model=schemas.DraftBoard)
+def draft_board(scoring: str | None = SCORING_Q, svc: Service = Depends(get_service)):
+    """Players for next season's draft, with ADP and projected points. The draft room itself
+    (computer drafters, advice) runs in the browser."""
+    try:
+        return svc.draft_board(scoring)
+    except LookupError as e:
+        raise HTTPException(503, str(e)) from e
 
 
 @router.get("/startsit", response_model=schemas.StartSit)
@@ -173,6 +207,7 @@ def league_info(request: Request, league_key: str | None = LEAGUE_Q,
             "name": league.name, "season": league.season, "current_week": league.current_week,
             "regular_season_weeks": league.regular_season_weeks,
             "playoff_teams": league.playoff_teams, "slots": league.slots, "teams": teams,
+            "bench_slots": league.bench_slots, "trades_open": league.trades_open,
             "unmatched_players": unmatched, "notes": league.notes}
 
 
@@ -195,13 +230,14 @@ def playoff_odds(request: Request, n_sims: int = Query(sim.DEFAULT_SIMS, ge=500,
                  league_key: str | None = LEAGUE_Q, svc: Service = Depends(get_service)):
     league, _ = _league_or_503(svc, league_key, request)
     ratelimit.check(request, "compute", ratelimit.sims_cost(n_sims))
-    _, book = svc.book(league.scoring_format)
+    _, book = svc.league_book(league)
     odds = sim.playoff_odds(league, book, n_sims=n_sims, seed=0)
     return {"league": league.name, "season": league.season,
             "weeks_remaining": league.remaining_weeks, "playoff_teams": league.playoff_teams,
             "tiebreaker": league.tiebreaker, "n_sims": n_sims,
             "playoff_weeks": league.playoff_weeks, "median_game": league.median_game,
-            "reseed": league.reseed,
+            "reseed": league.reseed, "current_week": league.current_week,
+            "bracket": odds.attrs["bracket"],
             "teams": odds.replace({np.nan: None}).to_dict(orient="records")}
 
 
@@ -210,7 +246,7 @@ def trade_evaluate(req: schemas.TradeRequest, request: Request,
                    svc: Service = Depends(get_service)):
     league, _ = _league_or_503(svc, req.league, request)
     ratelimit.check(request, "compute", ratelimit.sims_cost(req.n_sims))
-    _, book = svc.book(league.scoring_format)
+    _, book = svc.league_book(league)
     try:
         return sim.evaluate_trade(league, book, req.team_a, req.team_b, req.a_gives,
                                   req.b_gives, n_sims=req.n_sims, seed=0)

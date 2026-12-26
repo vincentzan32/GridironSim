@@ -260,3 +260,115 @@ export function WinSplit({ a, b }: {
     </div>
   )
 }
+
+// ---------------------------------------------------------------- projections vs results
+
+export const SOURCE_COLOR = { ours: 'var(--series-1)', sleeper: 'var(--series-2)', espn: 'var(--text-tertiary)' }
+const SOURCE_DASH = { ours: undefined, sleeper: '6 3', espn: '2 3' }
+type Src = keyof typeof SOURCE_COLOR
+const SRCS: Src[] = ['ours', 'sleeper', 'espn']
+
+function LineKey({ labels }: { labels: Record<Src, string> }) {
+  return (
+    <div className="muted flex flex-wrap items-center gap-4 text-xs">
+      {SRCS.map((s) => (
+        <span key={s} className="flex items-center gap-1.5">
+          <svg width={22} height={8} aria-hidden><line x1={0} x2={22} y1={4} y2={4} stroke={SOURCE_COLOR[s]} strokeWidth={2} strokeDasharray={SOURCE_DASH[s]} /></svg>
+          {labels[s]}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+const path = (pts: ([number, number] | null)[]) => pts.reduce((d, p, i) =>
+  p ? `${d}${i > 0 && pts[i - 1] ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}` : d, '')
+
+/** One line per source by week. Color plus dash, so sources read without color. */
+export function SourceLines({ rows, labels, height = 200 }: {
+  rows: ({ week: number } & Record<Src, number>)[]; labels: Record<Src, string>; height?: number
+}) {
+  const [ref, width] = useWidth()
+  const pad = { l: 32, r: 10, t: 10, b: 24 }
+  const all = rows.flatMap((r) => SRCS.map((s) => r[s]))
+  const lo = Math.floor(Math.min(...all)), hi = Math.ceil(Math.max(...all))
+  const y = (v: number) => pad.t + (1 - (v - lo) / (hi - lo || 1)) * (height - pad.t - pad.b)
+  const band = (width - pad.l - pad.r) / Math.max(1, rows.length)
+  const x = (i: number) => pad.l + band * (i + 0.5)
+  return (
+    <div>
+      <LineKey labels={labels} />
+      <div ref={ref} className="mt-2">
+        {width > 0 && <svg width={width} height={height} role="img" aria-label="Projection error by week for each source">
+          {niceTicks(lo, hi, 4).map((t) => (
+            <g key={t}>
+              <line x1={pad.l} x2={width - pad.r} y1={y(t)} y2={y(t)} stroke="var(--grid)" />
+              <text x={pad.l - 6} y={y(t) + 3} textAnchor="end" fontSize={10} fill="var(--text-secondary)" className="tabular">{t}</text>
+            </g>
+          ))}
+          {[...SRCS].reverse().map((s) => (
+            <path key={s} d={path(rows.map((r, i) => [x(i), y(r[s])]))} fill="none" stroke={SOURCE_COLOR[s]} strokeWidth={2}
+              strokeDasharray={SOURCE_DASH[s]} strokeLinejoin="round" />
+          ))}
+          {rows.map((r, i) => (
+            <WeekHit key={r.week} x={x(i) - band / 2} w={band} h={height} label={`W${r.week}`} cx={x(i)}
+              tip={<div><div className="mb-1 font-semibold">Week {r.week}</div>{SRCS.map((s) => <TipRow key={s} label={labels[s]} value={r[s].toFixed(2)} />)}</div>} />
+          ))}
+        </svg>}
+      </div>
+    </div>
+  )
+}
+
+function WeekHit({ x, w, h, cx, label, tip }: { x: number; w: number; h: number; cx: number; label: string; tip: React.ReactNode }) {
+  const handlers = useTipHandlers(tip)
+  return (
+    <g {...handlers} className="outline-none">
+      <rect x={x} y={0} width={w} height={h} fill="transparent" />
+      <text x={cx} y={h - 6} textAnchor="middle" fontSize={10} fill="var(--text-secondary)">{label}</text>
+    </g>
+  )
+}
+
+/** A season of one player: what he scored (columns) over what we said (dot on an 80% band). */
+export function ProjectionChart({ games, width, height = 210 }: {
+  games: { week: number; opponent: string | null; points: number; ours: number | null; low: number | null; high: number | null }[]
+  width: number; height?: number
+}) {
+  const pad = { l: 30, r: 8, t: 12, b: 24 }
+  const vals = games.flatMap((g) => [g.points, g.high ?? 0, g.low ?? 0])
+  const ticks = niceTicks(Math.min(0, ...vals), Math.max(10, ...vals), 4)
+  const lo = Math.min(0, ...vals), hi = Math.max(10, ...vals)
+  const y = (v: number) => pad.t + (1 - (v - lo) / (hi - lo)) * (height - pad.t - pad.b)
+  const band = (width - pad.l - pad.r) / Math.max(1, games.length)
+  const bar = Math.min(18, band * 0.5)
+  return (
+    <svg width={width} height={height} role="img" aria-label="Points scored and projected, by week">
+      {ticks.map((t) => (
+        <g key={t}>
+          <line x1={pad.l} x2={width - pad.r} y1={y(t)} y2={y(t)} stroke="var(--grid)" />
+          <text x={pad.l - 6} y={y(t) + 3} textAnchor="end" fontSize={10} fill="var(--text-secondary)" className="tabular">{t}</text>
+        </g>
+      ))}
+      {games.map((g, i) => {
+        const cx = pad.l + band * (i + 0.5)
+        return (
+          <g key={g.week}>
+            <rect x={cx - bar / 2} y={Math.min(y(g.points), y(0))} width={bar} height={Math.max(1, Math.abs(y(0) - y(g.points)))} rx={2} fill="var(--series-1)" />
+            {g.ours != null && g.low != null && g.high != null && <>
+              <line x1={cx} x2={cx} y1={y(g.high)} y2={y(g.low)} stroke="var(--series-2)" strokeWidth={2} opacity={0.55} />
+              <circle cx={cx} cy={y(g.ours)} r={4} fill="var(--series-2)" stroke="var(--surface-1)" strokeWidth={1.5} />
+            </>}
+            <WeekHit x={cx - band / 2} w={band} h={height} cx={cx} label={`W${g.week}`}
+              tip={<div>
+                <div className="mb-1 font-semibold">Week {g.week} vs {g.opponent ?? '?'}</div>
+                <TipRow label="scored" value={pts(g.points)} />
+                {g.ours != null && <TipRow label="we projected" value={pts(g.ours)} />}
+                {g.low != null && g.high != null && <TipRow label="80% range" value={`${pts(g.low)} – ${pts(g.high)}`} />}
+              </div>} />
+          </g>
+        )
+      })}
+    </svg>
+  )
+}
