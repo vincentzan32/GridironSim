@@ -17,6 +17,7 @@ class Tables:
     players: pd.DataFrame
     roster_weeks: pd.DataFrame
     injuries: pd.DataFrame | None = None
+    market: pd.DataFrame | None = None  # other sites' projections (models/blend.py)
     _history: dict = field(default_factory=dict, repr=False)
 
     def history_for(self, fmt: str = DEFAULT_FORMAT) -> pd.DataFrame:
@@ -39,4 +40,6 @@ def load_tables(engine: Engine) -> Tables:
             players=pd.read_sql("select * from players", conn),
             roster_weeks=pd.read_sql("select * from roster_weeks", conn),
             injuries=pd.read_sql("select * from injury_reports", conn),
+            market=pd.read_sql("select * from market_projections where season = "
+                               "(select max(season) from market_projections)", conn),
         )

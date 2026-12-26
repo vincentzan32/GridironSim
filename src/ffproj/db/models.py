@@ -9,6 +9,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     Float,
+    Index,
     Integer,
     String,
     UniqueConstraint,
@@ -153,6 +154,57 @@ class Projection(Base):
     mean: Mapped[float] = mapped_column(Float)
     quantiles: Mapped[dict] = mapped_column(JSON)  # {"0.1": x, "0.5": y, "0.9": z, ...}
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class MarketProjection(Base):
+    """Another site's projection for one player-week, scored with our rules, in full PPR
+    (ingest/market.py). Used in the blend and to compare accuracy."""
+
+    __tablename__ = "market_projections"
+    __table_args__ = (Index("ix_market_projections_season", "season", "week"),)
+
+    player_id: Mapped[str] = mapped_column(String, primary_key=True)
+    season: Mapped[int] = mapped_column(Integer, primary_key=True)
+    week: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source: Mapped[str] = mapped_column(String(8), primary_key=True)  # sleeper | espn
+    points: Mapped[float] = mapped_column(Float)
+    receptions: Mapped[float | None] = mapped_column(Float)
+
+
+class BacktestProjection(Base):
+    """What our method would have projected in a past week, by a model trained only on
+    earlier seasons (scripts/benchmark.py). Covers the weeks before the app was live."""
+
+    __tablename__ = "backtest_projections"
+
+    player_id: Mapped[str] = mapped_column(String, primary_key=True)
+    season: Mapped[int] = mapped_column(Integer, primary_key=True)
+    week: Mapped[int] = mapped_column(Integer, primary_key=True)
+    scoring: Mapped[str] = mapped_column(String(8), primary_key=True)
+    mean: Mapped[float] = mapped_column(Float)
+    q10: Mapped[float] = mapped_column(Float)
+    q90: Mapped[float] = mapped_column(Float)
+
+
+class DraftPlayer(Base):
+    """One player on the draft board for a coming season (models/draft.py)."""
+
+    __tablename__ = "draft_board"
+
+    player_id: Mapped[str] = mapped_column(String, primary_key=True)
+    season: Mapped[int] = mapped_column(Integer, primary_key=True)
+    scoring: Mapped[str] = mapped_column(String(8), primary_key=True)
+    name: Mapped[str] = mapped_column(String)
+    position: Mapped[str] = mapped_column(String(4))
+    team: Mapped[str | None] = mapped_column(String(4))
+    age: Mapped[float | None] = mapped_column(Float)
+    adp: Mapped[float | None] = mapped_column(Float)
+    points: Mapped[float] = mapped_column(Float)  # projected season total
+    low: Mapped[float] = mapped_column(Float)
+    high: Mapped[float] = mapped_column(Float)
+    last_points: Mapped[float | None] = mapped_column(Float)
+    last_games: Mapped[int | None] = mapped_column(Integer)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
 class RateCount(Base):

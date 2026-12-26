@@ -7,14 +7,10 @@ Usage: python scripts/build_features.py [--formats ppr half std]
 import argparse
 import time
 
-from ffproj.config import ARTIFACTS_DIR, SCORING_FORMATS
+from ffproj.config import ARTIFACTS_DIR, SCORING_FORMATS, features_path
 from ffproj.db.session import get_engine
 from ffproj.features.build import build_features, feature_columns, training_targets
 from ffproj.features.load import load_tables
-
-
-def features_path(fmt: str):
-    return ARTIFACTS_DIR / f"features_{fmt}.parquet"
 
 
 def main() -> None:

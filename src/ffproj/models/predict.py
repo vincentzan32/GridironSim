@@ -12,13 +12,14 @@ import logging
 import pandas as pd
 from sqlalchemy import Engine, text
 
-from ffproj.config import DEFAULT_FORMAT, PROJECT_ROOT, SCORING_FORMATS
+from ffproj.config import DEFAULT_FORMAT, POSITIONS, PROJECT_ROOT, SCORING_FORMATS
 from ffproj.db.models import Projection
 from ffproj.db.upsert import upsert_df
 from ffproj.features.build import build_features, inference_targets
 from ffproj.features.context import DOUBTFUL
 from ffproj.features.load import Tables, load_tables
 from ffproj.ingest.sleeper_players import OUT_STATUSES, load_directory
+from ffproj.models.blend import blend, market_wide
 from ffproj.models.book import load_book  # noqa: F401  (re-exported)
 from ffproj.models.train import ModelSet, target_names
 
@@ -48,8 +49,9 @@ class ProductionModel:
         return pd.concat(parts).sort_index()
 
 
-def available_formats(root=PRODUCTION_DIR) -> list[str]:
+def available_formats() -> list[str]:
     """Scoring formats that have a trained offense model."""
+    root = PRODUCTION_DIR
     return [f for f in SCORING_FORMATS if (root / f / "meta.json").exists()]
 
 
@@ -106,6 +108,21 @@ def _sleeper_directory() -> pd.DataFrame | None:
         return None
 
 
+def apply_market(preds: pd.DataFrame, feats: pd.DataFrame, market: pd.DataFrame | None,
+                 season: int, week: int, fmt: str) -> pd.DataFrame:
+    """Blend predictions with the other sites' for that week, where they have any."""
+    if market is None:
+        return preds
+    m = market[(market["season"] == season) & (market["week"] == week)]
+    if m.empty:
+        return preds
+    wide = market_wide(m, fmt).drop(columns=["season", "week"]).set_index("player_id")
+    ids = feats.loc[preds.index, "player_id"]
+    sources = wide.reindex(ids).set_axis(preds.index)
+    offense = feats.loc[preds.index, "position"].astype(str).isin(POSITIONS)
+    return blend(preds, sources, offense)
+
+
 def project_week(tables: Tables, season: int, week: int, model: ProductionModel,
                  fmt: str = DEFAULT_FORMAT) -> pd.DataFrame:
     """Projection rows (mean + quantiles) for every active player with a game that week,
@@ -118,7 +135,7 @@ def project_week(tables: Tables, season: int, week: int, model: ProductionModel,
                                 tables.players, tables.injuries)
     feats = build_features(targets, history, tables.games, tables.players,
                            roster_weeks=tables.roster_weeks, injuries=tables.injuries)
-    preds = model.predict(feats)
+    preds = apply_market(model.predict(feats), feats, tables.market, season, week, fmt)
     feats = feats.loc[preds.index]
     out = feats[["player_id", "player_name", "position", "team", "opponent", "season",
                  "week"]].copy()
@@ -145,7 +162,7 @@ def project_weeks(tables: Tables, season: int, weeks: list[int], model: Producti
         feats = build_features(targets, tables.history_for(fmt), tables.games,
                                tables.players, asof=asof,
                                roster_weeks=tables.roster_weeks, injuries=tables.injuries)
-        preds = model.predict(feats)
+        preds = apply_market(model.predict(feats), feats, tables.market, season, w, fmt)
         feats = feats.loc[preds.index]
         df = pd.concat([feats[["player_id", "player_name", "team", "opponent"]],
                         feats["position"].astype(str), preds], axis=1)

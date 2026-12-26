@@ -1,0 +1,167 @@
+"""Compare our projections with Sleeper's and ESPN's, week by week, on past seasons.
+
+For each season the model is trained only on the seasons before it, then scored on exactly
+the player-games all three sources projected, with the same scoring rules.
+
+Writes reports/benchmark.md and model_artifacts/backtest.parquet (our blended projections for
+the last two seasons, shown on the site for weeks before it was live).
+
+Usage (needs an ingested database and scripts/build_features.py):
+    python scripts/benchmark.py            # ~2 min: fits run in parallel
+"""
+
+import argparse
+import json
+import os
+from concurrent.futures import ProcessPoolExecutor
+from datetime import date
+
+import lightgbm as lgb
+import numpy as np
+import pandas as pd
+
+from ffproj.config import FORMAT_LABELS, PROJECT_ROOT, REPORTS_DIR, features_path
+from ffproj.db.session import get_engine
+from ffproj.features.build import feature_columns
+from ffproj.ingest.market import load_market, match_players
+from ffproj.ingest.sleeper_players import load_directory
+from ffproj.models import evaluate as ev
+from ffproj.models.baselines import season_avg_baseline
+from ffproj.models.blend import blend, market_wide
+from ffproj.models.train import OFFENSE_PARAMS, fit_model_set
+
+SEASONS = (2023, 2024, 2025, 2026)
+SHOWN = SEASONS[-2:]  # seasons kept for the website
+KEY = ["player_id", "season", "week"]
+Y = "fantasy_points"
+SOURCES = {"Our model alone": "own", "Sleeper": "sleeper", "ESPN": "espn",
+           "**Ours (blend, what the app shows)**": "mean"}
+WORKERS = 4
+
+
+def walk_forward(job: tuple[str, int]) -> pd.DataFrame:
+    """Predictions for one season and format from a model trained on earlier seasons, with
+    the production model's settings and tree counts."""
+    fmt, season = job
+    df = pd.read_parquet(features_path(fmt))
+    model_dir = PROJECT_ROOT / "model_artifacts" / "current" / fmt
+    rounds = {k: lgb.Booster(model_file=str(model_dir / f"{k}.txt")).current_iteration()
+              for k in json.loads((model_dir / "meta.json").read_text())["keys"]}
+    threads = max(1, (os.cpu_count() or 4) // WORKERS)
+    train, test = df[df["season"] < season], df[df["season"] == season].copy()
+    ms = fit_model_set(train, feature_columns(df), False, rounds=rounds, blend=True,
+                       params={**OFFENSE_PARAMS, "num_threads": threads})
+    ms.quantile_offsets = json.loads((model_dir / "meta.json").read_text())["quantile_offsets"]
+    test["season_avg"] = season_avg_baseline(test)
+    return pd.concat([test[[*KEY, "position", Y, "season_avg"]], ms.predict(test)],
+                     axis=1).assign(fmt=fmt)
+
+
+def add_sources(pred: pd.DataFrame, market: pd.DataFrame, fmt: str) -> pd.DataFrame:
+    """Blend the model's predictions (kept as `own`) with the sites' and attach theirs."""
+    d = pred.merge(market_wide(market, fmt), on=KEY, how="left")
+    qcols = ["mean", *[c for c in d if c.startswith("q")]]
+    d["own"] = d["mean"]
+    d[qcols] = blend(d[qcols], d[["sleeper", "espn"]])
+    return d
+
+
+def bootstrap(d: pd.DataFrame, ours: str, theirs: str, n: int = 4000, seed: int = 0) -> dict:
+    """95% intervals for (ours - theirs) in RMSE and MAE, resampling whole weeks: players in
+    the same week share games, so their errors aren't independent."""
+    w = d.assign(a2=(d[Y] - d[ours]) ** 2, b2=(d[Y] - d[theirs]) ** 2,
+                 a1=(d[Y] - d[ours]).abs(), b1=(d[Y] - d[theirs]).abs(), n=1.0)
+    s = w.groupby(["season", "week"])[["a2", "b2", "a1", "b1", "n"]].sum().to_numpy()
+    pick = np.random.default_rng(seed).integers(0, len(s), (n, len(s)))
+    t = s[pick].sum(axis=1)
+    out = {"rmse": np.sqrt(t[:, 0] / t[:, 4]) - np.sqrt(t[:, 1] / t[:, 4]),
+           "mae": (t[:, 2] - t[:, 3]) / t[:, 4]}
+    return {k: (float(v.mean()), *np.percentile(v, [2.5, 97.5])) for k, v in out.items()}
+
+
+def report(d: pd.DataFrame) -> str:
+    d = d.assign(startable=ev.relevant_mask(d, "season_avg"))
+    d = d.dropna(subset=["sleeper", "espn"])
+    top = d[d["startable"]]
+    rows = []
+    for season, g in top.groupby("season"):
+        for name, col in SOURCES.items():
+            rows.append({"season": season, "source": name, "MAE": ev.mae(g[Y], g[col]),
+                         "RMSE": ev.rmse(g[Y], g[col]), "Rank corr.": ev.weekly_spearman(g, col),
+                         "player-games": len(g)})
+    table = pd.DataFrame(rows).round({"MAE": 3, "RMSE": 3, "Rank corr.": 3})
+    recent = top[top["season"].isin(SHOWN)]
+    by_pos = ev.metrics_table(recent, SOURCES)[["position", "model", "n", "mae", "rmse",
+                                                "spearman"]].round(3)
+    lines = []
+    for name, col in (("Sleeper", "sleeper"), ("ESPN", "espn")):
+        b = bootstrap(recent, "mean", col)
+        for metric in ("rmse", "mae"):
+            m, lo, hi = b[metric]
+            verdict = "better" if hi < 0 else "worse" if lo > 0 else "within noise"
+            lines.append(f"- vs {name}, {metric.upper()}: **{m:+.3f}** "
+                         f"(95% interval {lo:+.3f} to {hi:+.3f}): {verdict}")
+    cov = ev.coverage(recent[Y], recent["q0.10"], recent["q0.90"])
+    return f"""# Our projections vs Sleeper and ESPN
+
+Generated {date.today():%Y-%m-%d} by `scripts/benchmark.py`. Full PPR.
+
+**How it's scored.** For each season the model is trained only on the seasons before it.
+Every source is scored on the same player-games (the ones all three projected), limited to
+startable players: the top 16 QB, 36 RB, 48 WR and 16 TE each week by season average. The
+sites' projected stat lines are scored with this league's rules. Lower MAE and RMSE are
+better; higher rank correlation is better.
+
+{table.to_markdown(index=False)}
+
+## Is the difference real? ({SHOWN[0]}-{SHOWN[1]}, blend minus site; negative = we're better)
+{chr(10).join(lines)}
+
+The 80% ranges contain the result {cov:.1%} of the time.
+
+## By position ({SHOWN[0]}-{SHOWN[1]})
+{by_pos.to_markdown(index=False)}
+
+## What the blend is
+The plain average of three numbers: our model's, Sleeper's and ESPN's
+(`src/ffproj/models/blend.py`). On its own our model is about level with the sites. The
+blend wins because the three make partly different mistakes. Weights fitted on past seasons,
+and feeding the sites' numbers to the model as features, did no better, so it stays simple.
+
+## Caveats
+- The gains are small, because weekly fantasy scores are mostly luck: no source gets the
+  typical error for a startable player much below 6 points.
+- The sites' archived numbers are taken to be what they showed before kickoff. They can't be
+  checked, and any late edits would favor them (and, through them, the blend).
+- The method was chosen while looking at 2023-2025; 2026 was scored before the choice too.
+  Equal weights leave little to overfit, but no season here is completely untouched.
+- Tree counts and range calibration come from the production model, tuned on 2024.
+"""
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--seasons", type=int, nargs="+", default=list(SEASONS))
+    args = parser.parse_args()
+    players = pd.read_sql("select * from players", get_engine())
+    raw = pd.concat([load_market(s, list(range(1, 19))) for s in args.seasons])
+    market = match_players(raw, players, load_directory())
+
+    jobs = [("ppr", s) for s in args.seasons]
+    jobs += [(f, s) for f in FORMAT_LABELS if f != "ppr" for s in args.seasons if s in SHOWN]
+    with ProcessPoolExecutor(WORKERS) as pool:
+        preds = pd.concat(pool.map(walk_forward, jobs), ignore_index=True)
+
+    frames = {f: add_sources(g, market, f) for f, g in preds.groupby("fmt")}
+    REPORTS_DIR.mkdir(exist_ok=True)
+    (REPORTS_DIR / "benchmark.md").write_text(report(frames["ppr"]), encoding="utf-8")
+    shown = pd.concat(frames.values())
+    shown = shown[shown["season"].isin(SHOWN)].rename(
+        columns={"fmt": "scoring", "q0.10": "q10", "q0.90": "q90"})
+    shown[[*KEY, "scoring", "mean", "q10", "q90"]].round(2).to_parquet(
+        PROJECT_ROOT / "model_artifacts" / "backtest.parquet", index=False)
+    print((REPORTS_DIR / "benchmark.md").read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    main()
