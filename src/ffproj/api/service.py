@@ -25,10 +25,17 @@ from ffproj.ingest.league import (
 from ffproj.ingest.sleeper_players import load_directory
 from ffproj.models.book import load_book
 from ffproj.simulate.engine import QCOLS
+from ffproj.simulate.live import lock_finished
 
 log = logging.getLogger(__name__)
 DIRECTORY_TTL = 3600  # re-read the (daily) Sleeper directory cache at most hourly
 ADVICE_CACHE_SIZE = 16
+
+
+# A game is over once it has a score, or 5 hours after kickoff (times are US Eastern): scores
+# only arrive with the scheduled refresh, and the site shouldn't wait for it to move on.
+GAME_OVER = ("(home_score is not null or coalesce(game_date + coalesce(gametime, '13:00')::time "
+             "+ interval '5 hours' < now() at time zone 'America/New_York', false))")
 
 
 class UnknownTeam(LookupError):
@@ -62,6 +69,8 @@ class Service:
         self._advice: dict[tuple, dict] = {}
         self._advice_lock = threading.Lock()
         self._provider: tuple[tuple, llm.Provider] | None = None
+        self._season_players: tuple | None = None  # (book key, everyone with a game)
+        self._accuracy: dict[tuple, dict] = {}
         self._demo: tuple[tuple, object] | None = None  # (book key, demo league)
 
     # ------------------------------------------------------------------ basics
@@ -85,8 +94,8 @@ class Service:
                 "select distinct week from projections where season = :s and scoring = :f "
                 "order by week"), {"s": row[0], "f": scoring})]
             played, unplayed = conn.execute(text(
-                "select max(week) filter (where home_score is not null), "
-                "min(week) filter (where home_score is null) from games "
+                f"select max(week) filter (where {GAME_OVER}), "
+                f"min(week) filter (where not {GAME_OVER}) from games "
                 "where season = :s and game_type = 'REG'"), {"s": row[0]}).one()
         if unplayed is not None:
             weeks = [w for w in weeks if w >= unplayed] or weeks[-1:]
@@ -121,6 +130,23 @@ class Service:
                 self._books[fmt] = load_book(self.engine, season, weeks, fmt) if season else {}
                 self._book_keys[fmt] = key
             return season, self._books[fmt]
+
+    def finished_teams(self, season: int, week: int) -> frozenset[str]:
+        """NFL teams whose game in `week` is over."""
+        with self.engine.connect() as conn:
+            rows = conn.execute(text(
+                "select home_team, away_team from games where season = :s and week = :w "
+                f"and game_type = 'REG' and {GAME_OVER}"), {"s": season, "w": week}).all()
+        return frozenset(t for r in rows for t in r)
+
+    def league_book(self, league) -> tuple[int | None, dict[int, pd.DataFrame]]:
+        """The book a league's simulations use: its scoring format, with this week's
+        finished games locked in at their real scores."""
+        season, book = self.book(league.scoring_format)
+        if season is None or not league.live_points:
+            return season, book
+        return season, lock_finished(book, league,
+                                     self.finished_teams(season, league.current_week))
 
     def week_or_next(self, week: int | None, scoring: str | None = None
                      ) -> tuple[int, int, pd.DataFrame]:
@@ -171,6 +197,7 @@ class Service:
             pool = book.get(week, pd.DataFrame(columns=["player_name", "mean"]))
         else:
             pool = pd.concat([b for b in book.values() if not b.empty])
+            pool = pd.concat([pool, self._unprojected(season)])
             pool = pool[~pool.index.duplicated()]
         normed = pool["player_name"].fillna("").map(_norm)
         names = normed.str.replace(" ", "", regex=False)
@@ -188,6 +215,103 @@ class Service:
         hits = pool[mask].sort_values("mean", ascending=False).head(limit)
         return [{"player_id": pid, "name": r["player_name"], "position": r["position"],
                  "team": r["team"]} for pid, r in hits.iterrows()]
+
+    def _unprojected(self, season: int) -> pd.DataFrame:
+        """Everyone who played this season, for search: injured players have stats to look up
+        but no projection. Reloaded with each projection batch."""
+        key = self._book_keys.get(DEFAULT_FORMAT)
+        if self._season_players is None or self._season_players[0] != key:
+            with self.engine.connect() as conn:
+                df = pd.read_sql(text(
+                    "select distinct on (player_id) player_id, player_name, position, team "
+                    "from player_weeks where season = :s order by player_id, week desc"), conn,
+                    params={"s": season})
+            self._season_players = (key, df.set_index("player_id").assign(mean=-1.0))
+        return self._season_players[1]
+
+    # ------------------------------------------------------------------ stats and accuracy
+    def player_info(self, player_id: str) -> dict | None:
+        """Name, position, latest team and age, for any player we have stats for."""
+        p = self.players()
+        p = p[p["gsis_id"] == player_id]
+        if p.empty:
+            return None
+        r = p.iloc[0]
+        with self.engine.connect() as conn:
+            team = conn.execute(text(
+                "select team from player_weeks where player_id = :p "
+                "order by season desc, week desc limit 1"), {"p": player_id}).scalar()
+        born = pd.to_datetime(r["birth_date"]) if pd.notna(r["birth_date"]) else None
+        return {"player_id": player_id, "name": r["name"], "position": r["position"],
+                "team": team,
+                "age": None if born is None else round((pd.Timestamp.now() - born).days
+                                                       / 365.25, 1)}
+
+    def game_log(self, player_id: str, season: int, scoring: str | None = None) -> list[dict]:
+        """Every regular-season game a player played: box score, points, and what we, Sleeper
+        and ESPN projected for it."""
+        fmt = scoring or DEFAULT_FORMAT
+        with self.engine.connect() as conn:
+            log = pd.read_sql(text(
+                f"select week, team, opponent, {_points_sql()} as points, "
+                f"{', '.join(f'{sql} as {c}' for c, sql in STAT_LINE.items())} "
+                "from player_weeks where player_id = :p "
+                "and season = :s and season_type = 'REG' order by week"), conn,
+                params={"p": player_id, "s": season, "off": _catch_off(fmt)})
+            proj = pd.read_sql(text(PAST_PROJECTIONS + " and player_id = :p"), conn,
+                               params={"p": player_id, "s": season, "f": fmt,
+                                       "off": _catch_off(fmt)})
+        rows = log.merge(proj, on="week", how="left").astype(object)
+        return rows.where(rows.notna(), None).to_dict(orient="records")
+
+    def seasons_played(self, player_id: str, scoring: str | None = None) -> list[dict]:
+        """Season totals, newest first: games, points, points per game, stat line."""
+        with self.engine.connect() as conn:
+            df = pd.read_sql(text(
+                f"select season, count(*) as games, sum({_points_sql()}) as points, "
+                + ", ".join(f"sum({sql}) as {c}" for c, sql in STAT_LINE.items())
+                + " from player_weeks where player_id = :p and season_type = 'REG' "
+                "group by season order by season desc"), conn,
+                params={"p": player_id, "off": _catch_off(scoring)})
+        df.insert(3, "ppg", df["points"] / df["games"])
+        df = df.astype(object)
+        return df.where(df.notna(), None).to_dict(orient="records")
+
+    def accuracy(self, season: int, scoring: str | None = None) -> dict:
+        """How our projections, Sleeper's and ESPN's did against real results this season.
+        Cached until new games come in (a dozen numbers from thousands of rows)."""
+        fmt = scoring or DEFAULT_FORMAT
+        with self.engine.connect() as conn:
+            last = conn.execute(text("select max(week) from player_weeks where season = :s "
+                                     "and season_type = 'REG'"), {"s": season}).scalar()
+            key = (season, fmt, last)
+            if key in self._accuracy:
+                return self._accuracy[key]
+            params = {"s": season, "f": fmt, "off": _catch_off(fmt)}
+            proj = pd.read_sql(text(PAST_PROJECTIONS), conn, params=params)
+            real = pd.read_sql(text(
+                f"select player_id, position, week, {_points_sql()} as points "
+                "from player_weeks where season = :s and season_type = 'REG' "
+                "and position in ('QB', 'RB', 'WR', 'TE')"), conn, params=params)
+        out = {"season": season, "scoring": fmt, **score_sources(real.merge(
+            proj, on=["player_id", "week"]))}
+        self._accuracy[key] = out
+        return out
+
+    def draft_board(self, scoring: str | None = None) -> dict:
+        """The coming season's draft board: ADP and projected points per player."""
+        with self.engine.connect() as conn:
+            df = pd.read_sql(text(
+                "select player_id, season, name, position, team, age, adp, points, low, high, "
+                "last_points, last_games, updated_at from draft_board where scoring = :f "
+                "and season = (select max(season) from draft_board) order by adp"),
+                conn, params={"f": scoring or DEFAULT_FORMAT})
+        if df.empty:
+            raise LookupError("The draft board isn't ready yet.")
+        season, updated = int(df["season"].iloc[0]), str(df["updated_at"].max())
+        players = df.drop(columns=["season", "updated_at"]).astype(object)
+        return {"season": season, "updated": updated,
+                "players": players.where(players.notna(), None).to_dict(orient="records")}
 
     # ------------------------------------------------------------------ league
     def league(self, key: str | None = None):
@@ -262,7 +386,7 @@ class Service:
     def advisor_context(self, team_id: str, league=None,
                         league_key: str | None = None) -> AdvisorContext:
         league = league or self.league(league_key)[0]
-        season, book = self.book(league.scoring_format)
+        season, book = self.league_book(league)
         if not book:
             raise NoProjections("no projections stored yet: run scripts/predict.py")
         if team_id not in {t.team_id for t in league.teams}:
@@ -283,7 +407,8 @@ class Service:
         """
         league, _ = self.league(league_key)
         key = (self._book_key_now(league.scoring_format), league.key, team_id,
-               _league_fingerprint(league))
+               _league_fingerprint(league),
+               self.finished_teams(league.season, league.current_week))
         with self._advice_lock:  # one computation at a time; the second caller hits cache
             if key not in self._advice:
                 if before_compute is not None:
@@ -322,6 +447,64 @@ class Service:
         return self._book_keys.get(fmt)
 
 
+# Box-score numbers shown on a player's page: name -> SQL. Made field goals are stored by
+# distance, so they're added up here.
+_FG_MADE = " + ".join(f"fg_made_{d}" for d in
+                      ("0_19", "20_29", "30_39", "40_49", "50_59", "60_"))
+STAT_LINE = {c: c for c in (
+    "completions", "attempts", "passing_yards", "passing_tds", "passing_interceptions",
+    "carries", "rushing_yards", "rushing_tds", "targets", "receptions", "receiving_yards",
+    "receiving_tds", "fg_att", "pat_made", "def_sacks", "def_interceptions",
+    "def_points_allowed",
+)} | {"fg_made": _FG_MADE}
+
+# Projections for past weeks of a season (:s) in a format (:f, :off), one row per player-week.
+# Weeks before the site had this method come from the backtest; later ones are what it showed.
+PAST_PROJECTIONS = """
+select player_id, week, ours, low, high, sleeper, espn from (
+    select coalesce(b.player_id, p.player_id) as player_id, coalesce(b.week, p.week) as week,
+           coalesce(b.mean, p.mean) as ours, coalesce(b.q10, p.q10) as low,
+           coalesce(b.q90, p.q90) as high
+    from (select * from backtest_projections where season = :s and scoring = :f) b
+    full join (select distinct on (player_id, week) player_id, week, mean,
+                      (quantiles->>'0.10')::float as q10, (quantiles->>'0.90')::float as q90
+               from projections where season = :s and scoring = :f
+               order by player_id, week, created_at desc) p using (player_id, week)
+) o full join (
+    select player_id, week,
+           max(points - :off * coalesce(receptions, 0)) filter (where source = 'sleeper')
+               as sleeper,
+           max(points - :off * coalesce(receptions, 0)) filter (where source = 'espn') as espn
+    from market_projections where season = :s group by player_id, week
+) m using (player_id, week) where true"""
+
+ACCURACY_SOURCES = ("ours", "sleeper", "espn")
+MIN_PROJECTED = 8.0  # "startable": the three sources' average projects at least this much
+
+
+def score_sources(d: pd.DataFrame) -> dict:
+    """Error of each source on the same player-games: those all three projected, for players
+    worth starting (chosen by the average projection, never by the result)."""
+    d = d.dropna(subset=list(ACCURACY_SOURCES))
+    d = d[d[list(ACCURACY_SOURCES)].mean(axis=1) >= MIN_PROJECTED]
+
+    def errors(g: pd.DataFrame) -> dict:
+        return {s: {"mae": round(float((g[s] - g["points"]).abs().mean()), 3),
+                    "rmse": round(float(((g[s] - g["points"]) ** 2).mean() ** 0.5), 3)}
+                for s in ACCURACY_SOURCES}
+
+    if d.empty:
+        return {"games": 0, "overall": None, "by_position": [], "by_week": [],
+                "in_range": None}
+    return {
+        "games": len(d), "overall": errors(d),
+        "in_range": round(float(d["points"].between(d["low"], d["high"]).mean()), 3),
+        "by_position": [{"position": p, "games": len(g), **errors(g)}
+                        for p, g in d.groupby("position")],
+        "by_week": [{"week": int(w), "games": len(g), **errors(g)} for w, g in d.groupby("week")],
+    }
+
+
 def _catch_off(scoring: str | None) -> float:
     """Points per catch to take off full PPR: 0 (ppr), 0.5 (half), 1 (std)."""
     return 1.0 - SCORING_FORMATS[scoring or DEFAULT_FORMAT]
@@ -335,4 +518,4 @@ def _points_sql() -> str:
 def _league_fingerprint(league) -> int:
     return hash((league.current_week, tuple(
         (t.team_id, tuple(t.player_ids), tuple(t.starters), tuple(t.reserve), t.wins,
-         t.losses, t.ties) for t in league.teams)))
+         t.losses, t.ties) for t in league.teams), tuple(sorted(league.live_points.items()))))

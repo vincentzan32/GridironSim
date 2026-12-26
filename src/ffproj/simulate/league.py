@@ -68,6 +68,8 @@ class League:
     median_game: bool = False
     # Real scores for completed playoff weeks: {(team_id, week): points}.
     actual_scores: dict = field(default_factory=dict)
+    # Points so far in the current week, {player_id: points} (Sleeper; empty if unknown).
+    live_points: dict = field(default_factory=dict)
     # Roster rules (Sleeper). starter_slots keeps the platform's slot order.
     starter_slots: list = field(default_factory=list)
     bench_slots: int | None = None

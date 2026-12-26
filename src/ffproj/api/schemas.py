@@ -31,10 +31,117 @@ class GamePoints(BaseModel):
     points: float
 
 
+class PlayerInfo(BaseModel):
+    player_id: str
+    name: str | None
+    position: str | None
+    team: str | None
+    age: float | None = None
+
+
 class PlayerDetail(BaseModel):
+    player: PlayerInfo | None = None  # None: projected, but no stats yet
     projection: Projection | None
     upcoming: list[Projection]
     recent: list[GamePoints]
+
+
+class StatLine(BaseModel):
+    """Box-score numbers; a player's position decides which are filled in."""
+    completions: float | None = None
+    attempts: float | None = None
+    passing_yards: float | None = None
+    passing_tds: float | None = None
+    passing_interceptions: float | None = None
+    carries: float | None = None
+    rushing_yards: float | None = None
+    rushing_tds: float | None = None
+    targets: float | None = None
+    receptions: float | None = None
+    receiving_yards: float | None = None
+    receiving_tds: float | None = None
+    fg_made: float | None = None
+    fg_att: float | None = None
+    pat_made: float | None = None
+    def_sacks: float | None = None
+    def_interceptions: float | None = None
+    def_points_allowed: float | None = None
+
+
+class SeasonTotals(StatLine):
+    season: int
+    games: int
+    points: float
+    ppg: float
+
+
+class GameLogRow(StatLine):
+    week: int
+    team: str | None
+    opponent: str | None
+    points: float
+    ours: float | None = None      # projections made before the game (None: none stored)
+    low: float | None = None       # our 80% range
+    high: float | None = None
+    sleeper: float | None = None
+    espn: float | None = None
+
+
+class PlayerStats(BaseModel):
+    seasons: list[SeasonTotals]
+    season: int
+    games: list[GameLogRow]
+
+
+class SourceError(BaseModel):
+    mae: float
+    rmse: float
+
+
+class SourceErrors(BaseModel):
+    ours: SourceError
+    sleeper: SourceError
+    espn: SourceError
+
+
+class PositionErrors(SourceErrors):
+    position: str
+    games: int
+
+
+class WeekErrors(SourceErrors):
+    week: int
+    games: int
+
+
+class Accuracy(BaseModel):
+    season: int
+    scoring: str
+    games: int
+    overall: SourceErrors | None
+    in_range: float | None         # share of results inside our 80% range
+    by_position: list[PositionErrors]
+    by_week: list[WeekErrors]
+
+
+class DraftBoardPlayer(BaseModel):
+    player_id: str
+    name: str
+    position: str
+    team: str | None
+    age: float | None
+    adp: float
+    points: float                  # projected season total
+    low: float
+    high: float
+    last_points: float | None
+    last_games: int | None
+
+
+class DraftBoard(BaseModel):
+    season: int
+    updated: str
+    players: list[DraftBoardPlayer]
 
 
 class PlayerHit(BaseModel):
@@ -106,6 +213,17 @@ class TeamOdds(BaseModel):
     champion_prob: float | None = None
 
 
+class BracketGame(BaseModel):
+    round: int
+    weeks: list[int]
+    team_a: str | None             # None: still to be decided
+    team_b: str | None
+    p_a: float | None              # chance team A wins, once both sides are known
+    score_a: float | None = None   # real points (finished rounds)
+    score_b: float | None = None
+    final: bool = False
+
+
 class PlayoffOdds(BaseModel):
     league: str
     season: int
@@ -116,6 +234,8 @@ class PlayoffOdds(BaseModel):
     playoff_weeks: list[int] = []
     median_game: bool = False   # every team also plays the league median each week
     reseed: bool = False        # playoff bracket re-seeds each round
+    current_week: int = 0
+    bracket: list[BracketGame] = []
     teams: list[TeamOdds]
 
 
@@ -154,6 +274,8 @@ class LeagueInfo(BaseModel):
     teams: list[LeagueTeam]
     unmatched_players: list[dict]
     notes: list[str] = []
+    bench_slots: int | None = None
+    trades_open: bool = True
 
 
 class OwnerTeam(BaseModel):

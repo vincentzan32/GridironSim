@@ -131,7 +131,9 @@ class Evaluator:
         key = tuple(sorted((t, frozenset(r)) for t, r in rosters.items()))
         if key not in self._odds:
             scores = {t: self.scores(r) for t, r in rosters.items()}
-            df = season_odds(self.league, scores).set_index("team_id")
+            odds = season_odds(self.league, scores)
+            df = odds.set_index("team_id")
+            df.attrs["bracket"] = odds.attrs["bracket"]
             df["sim_points"] = [float(scores[t].sum(axis=0).mean()) for t in df.index]
             self._odds[key] = df
         return self._odds[key]
