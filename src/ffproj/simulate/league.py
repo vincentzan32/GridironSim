@@ -96,6 +96,12 @@ class League:
         return not self.over and (self.trade_deadline is None
                                   or self.current_week <= self.trade_deadline)
 
+    def not_started(self, projected_season: int | None) -> bool:
+        """Too early to simulate: nobody has been drafted, or our projections are still for an
+        earlier season. (Every game would be 0-0, and the first team would win every tie.)"""
+        return (not any(t.player_ids for t in self.teams)
+                or bool(projected_season) and self.season > projected_season)
+
     @property
     def over(self) -> bool:
         """The league's last game has been played."""

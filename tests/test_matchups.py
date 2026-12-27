@@ -39,6 +39,12 @@ def test_points_already_scored_count():
     assert side["players"][0]["points"] == 50 and side["players"][0]["left"] == 0
 
 
+def test_a_lineup_nobody_has_set_is_guessed():
+    lg = make_league(starters={"T0": [None] * len(A)})  # every slot empty, as after a draft
+    side = sides(week_matchups(lg, make_book()))["T0"]
+    assert not side["lineup_set"] and side["projected"] > 0
+
+
 def test_an_empty_slot_scores_nothing():
     lg = make_league(starters={"T0": [*A[:-1], None]})
     empty = sides(week_matchups(lg, make_book()))["T0"]["players"][-1]

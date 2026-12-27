@@ -405,6 +405,15 @@ def sleeper_playoff_rounds(league: dict) -> list[list[int]]:
     return rounds
 
 
+def sleeper_regular_season(league: dict) -> int:
+    """The last week of the regular season: the one before the playoffs, or week 17 (the last
+    week most leagues use) when the league is set to have no playoffs."""
+    s = league.get("settings") or {}
+    if "playoff_teams" in s and not s["playoff_teams"]:
+        return 17
+    return int(s.get("playoff_week_start") or 15) - 1
+
+
 def sleeper_playoff_weeks(league: dict) -> list[int]:
     """Every playoff week, in order."""
     return [w for r in sleeper_playoff_rounds(league) for w in r]
@@ -417,7 +426,7 @@ def sleeper_week(state: dict, league: dict) -> int:
     the next season while people still look at last season's league. A league whose season
     is over is in the week after its last one, so all its games count as played.
     """
-    reg_end = int((league.get("settings") or {}).get("playoff_week_start") or 15) - 1
+    reg_end = sleeper_regular_season(league)
     over = max([reg_end, *sleeper_playoff_weeks(league)]) + 1
     now, season = int(state.get("season") or 0), int(league.get("season") or 0)
     phase = state.get("season_type") or "regular"
@@ -512,7 +521,7 @@ def league_from_sleeper(league: dict, rosters: list[dict], users: list[dict],
                           roster_size=n_players - len(reserve) - len(taxi)))
 
     s = league.get("settings") or {}
-    reg_end = int(s.get("playoff_week_start") or 15) - 1
+    reg_end = sleeper_regular_season(league)
     playoff_weeks = sleeper_playoff_weeks(league)
     actual = {(str(m["roster_id"]), w): float(m.get("points") or 0.0)
               for w in playoff_weeks if w < nfl_week for m in matchups.get(w, [])}
@@ -541,7 +550,7 @@ def league_from_sleeper(league: dict, rosters: list[dict], users: list[dict],
     lg = League(
         name=league.get("name", "Sleeper league"), season=int(league.get("season", 0)),
         current_week=max(1, nfl_week), regular_season_weeks=reg_end,
-        playoff_teams=int(s.get("playoff_teams") or 4), teams=teams, schedule=schedule,
+        playoff_teams=int(s.get("playoff_teams", 4) or 0), teams=teams, schedule=schedule,
         slots=slots or dict(DEFAULT_SLOTS), tiebreaker="points_for", unavailable_now=out_now,
         playoff_weeks=playoff_weeks, playoff_rounds=sleeper_playoff_rounds(league),
         actual_scores=actual, live_points=live,
@@ -597,7 +606,7 @@ def fetch_sleeper(league_id: str, players: pd.DataFrame) -> tuple[League, list[d
         [base, f"{base}/rosters", f"{base}/users", "/state/nfl"])
     if league is None:
         raise LeagueNotFound(f"No Sleeper league with ID {league_id}.")
-    reg_end = int((league.get("settings") or {}).get("playoff_week_start") or 15) - 1
+    reg_end = sleeper_regular_season(league)
     nfl_week = sleeper_week(state or {}, league)
     weeks = list(range(max(1, nfl_week), reg_end + 1))
     # Finished playoff rounds, and the one being played (for points so far).

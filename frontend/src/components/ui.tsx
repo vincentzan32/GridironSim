@@ -61,6 +61,16 @@ export function EmptyState({ icon, title, children }: { icon: ReactNode; title: 
   )
 }
 
+/** Shown in place of weekly tools before a league can be simulated. */
+export function NotStarted() {
+  return (
+    <EmptyState icon={<Icon.trophy />} title="The season hasn't started">
+      This page opens once your league has drafted and there are projections for week 1. Until then, practice in
+      the <Link className="font-semibold underline" to="/draft">draft room</Link>.
+    </EmptyState>
+  )
+}
+
 /** Shown in place of weekly tools once a league has played its last game. */
 export function SeasonOver() {
   return (

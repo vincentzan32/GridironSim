@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, type LeagueTeam, type TradeResult, type TradeSide } from '../api'
-import { EmptyState, ErrorBox, Icon, Loading, PageTitle, PositionBadge, SeasonOver } from '../components/ui'
+import { EmptyState, ErrorBox, Icon, Loading, NotStarted, PageTitle, PositionBadge, SeasonOver } from '../components/ui'
 import { pct, pts, useAsync } from '../hooks'
 
 export default function Trade() {
@@ -45,8 +45,8 @@ export default function Trade() {
     }
   }
 
-  if (league.data.season_over) {
-    return <div><PageTitle eyebrow={league.data.name} title="Trade evaluator" /><SeasonOver /></div>
+  if (league.data.season_over || league.data.not_started) {
+    return <div><PageTitle eyebrow={league.data.name} title="Trade evaluator" />{league.data.season_over ? <SeasonOver /> : <NotStarted />}</div>
   }
   return (
     <div>
