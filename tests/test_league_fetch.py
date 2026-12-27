@@ -1,6 +1,7 @@
 """Loading leagues over the network, with Sleeper's and ESPN's replies made up."""
 
 import json
+from types import SimpleNamespace
 
 import httpx
 import pandas as pd
@@ -125,7 +126,8 @@ def test_espn_errors_and_cookies(monkeypatch):
     # The site's own ESPN cookies never go to anyone else's league.
     espn("league")
     monkeypatch.setattr(lg, "_cache", type(lg._cache)())
-    monkeypatch.setattr(lg, "league_from_espn", lambda e, p, s: (type("L", (), {})(), []))
+    monkeypatch.setattr(lg, "league_from_espn", lambda e, p, s: (
+        SimpleNamespace(playoff_rounds=[]), []))
     own = get_settings().model_copy(update={"league_platform": "espn", "league_id": "7",
                                             "espn_s2": "secret", "espn_swid": "id"})
     lg.fetch_league(PLAYERS, own, season=2026)

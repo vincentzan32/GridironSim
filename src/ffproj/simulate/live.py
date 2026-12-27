@@ -24,7 +24,7 @@ def lock_started(book: Book, league: League, left: dict[str, float]) -> Book:
       Picking one because he scored well would be hindsight. (In best ball nobody is on the
       bench: the whole roster can still count.)
 
-    Needs the platform's lineups and live points (Sleeper). Teams whose lineup we don't know
+    Needs the platform's lineups and live points. Teams whose lineup we don't know
     keep their projections. The input book isn't changed.
     """
     week = league.current_week
