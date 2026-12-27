@@ -38,7 +38,7 @@ def test_asks_once_a_minute_and_survives_an_outage(monkeypatch):
     now, calls = [1000.0], []
     monkeypatch.setattr(scoreboard.time, "time", lambda: now[0])
 
-    def get(url, params, timeout):
+    def get(url, params, timeout, verify):
         calls.append(params)
         if len(calls) == 2:
             raise httpx.ConnectError("down")

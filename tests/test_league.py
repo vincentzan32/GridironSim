@@ -210,23 +210,21 @@ def test_demo_league_without_kickers_still_terminates():
     assert all(len(t.player_ids) == 14 for t in league.teams)
 
 
-def test_sleeper_starters_and_directory_fallback():
-    """Starters keep slot order ("0" = empty); unknown Sleeper ids fall back to the
-    directory's gsis id when that player is in our table."""
+def test_sleeper_starters_keep_slot_order():
+    """A "0" is an empty slot; a Sleeper id we don't know is reported."""
     from ffproj.ingest.league import league_from_sleeper
 
-    players = PLAYERS.assign(sleeper_id=["4984", None, "9509", "17", "DET"])
+    players = PLAYERS.assign(sleeper_id=["4984", "7547", "9509", "17", "DET"])
     league = {"name": "L", "season": "2026", "settings": {"playoff_week_start": 15},
               "roster_positions": ["QB", "WR", "FLEX", "DEF", "BN"]}
     rosters = [{"roster_id": 1, "owner_id": "u1", "players": ["4984", "7547", "DET", "555"],
                 "starters": ["4984", "7547", "0", "DET"], "settings": {}}]
     users = [{"user_id": "u1", "display_name": "vince"}]
-    lg, unmatched = league_from_sleeper(league, rosters, users, {}, 14, players,
-                                        directory_gsis={"7547": "g-wr", "555": "not-ours"})
+    lg, unmatched = league_from_sleeper(league, rosters, users, {}, 14, players)
     t = lg.team("1")
-    assert t.player_ids == ["g-qb", "g-wr", "DET"]          # 7547 matched via the directory
+    assert t.player_ids == ["g-qb", "g-wr", "DET"]
     assert t.starters == ["g-qb", "g-wr", None, "DET"]       # empty FLEX slot
-    assert unmatched == [{"team": "vince", "sleeper_id": "555"}]  # gsis not in our table
+    assert unmatched == [{"team": "vince", "sleeper_id": "555"}]
     assert lg.starter_slots == ["QB", "WR", "FLEX", "DEF"]
     assert lg.trade_deadline is None and lg.trades_open
 

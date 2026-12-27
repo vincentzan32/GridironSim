@@ -26,6 +26,7 @@ from ffproj.config import (
     nearest_format,
 )
 from ffproj.ingest.sleeper_players import norm_name
+from ffproj.ingest.tls import certificates
 from ffproj.simulate.engine import n_rounds
 from ffproj.simulate.league import DEFAULT_SLOTS, League, Matchup, Team
 from ffproj.simulate.season import TeamWeek
@@ -427,17 +428,11 @@ def sleeper_week(state: dict, league: dict) -> int:
     return min(max(1, int(state.get("week") or 1)), over)
 
 
-def sleeper_id_lookup(players: pd.DataFrame, directory_gsis: dict[str, str] | None = None):
+def sleeper_id_lookup(players: pd.DataFrame):
     """A function from Sleeper id to our player id (None for players we don't have)."""
-    ids = {**(directory_gsis or {}),
-           **{str(s): g for s, g in zip(players["sleeper_id"], players["gsis_id"], strict=True)
-              if s is not None and not pd.isna(s)}}
-    known = set(players["gsis_id"])
-
-    def to_gsis(sid) -> str | None:
-        g = ids.get(str(sid))
-        return g if g in known else None
-    return to_gsis
+    ids = {str(s): g for s, g in zip(players["sleeper_id"], players["gsis_id"], strict=True)
+           if s is not None and not pd.isna(s)}
+    return lambda sid: ids.get(str(sid))
 
 
 def results_from_sleeper(matchups: dict[int, list[dict]], to_gsis) -> list[TeamWeek]:
@@ -463,31 +458,23 @@ def results_from_sleeper(matchups: dict[int, list[dict]], to_gsis) -> list[TeamW
 
 def fetch_sleeper_results(league_id: str, weeks: list[int], players: pd.DataFrame
                           ) -> list[TeamWeek]:
-    """Every finished week of a Sleeper league, a few requests at a time."""
-    from concurrent.futures import ThreadPoolExecutor
-
-    import httpx
-    with httpx.Client(base_url=SLEEPER_API, timeout=15) as c, ThreadPoolExecutor(5) as pool:
-        rows = pool.map(lambda w: _sleeper_get(c, f"/league/{league_id}/matchups/{w}") or [],
-                        weeks)
-        matchups = dict(zip(weeks, rows, strict=True))
-    return results_from_sleeper(matchups, sleeper_id_lookup(players, _directory_gsis()))
+    """Every finished week of a Sleeper league."""
+    pages = _sleeper_pages([f"/league/{league_id}/matchups/{w}" for w in weeks])
+    matchups = {w: page or [] for w, page in zip(weeks, pages, strict=True)}
+    return results_from_sleeper(matchups, sleeper_id_lookup(players))
 
 
 def league_from_sleeper(league: dict, rosters: list[dict], users: list[dict],
                         matchups: dict[int, list[dict]], nfl_week: int,
-                        players: pd.DataFrame, directory_gsis: dict[str, str] | None = None,
-                        ) -> tuple[League, list[dict]]:
+                        players: pd.DataFrame) -> tuple[League, list[dict]]:
     """Convert raw Sleeper API JSON into our League. Pure function (no network).
 
     `matchups` maps week -> the /matchups/{week} response for every week we need:
     remaining regular-season weeks (teams sharing a `matchup_id` play each other) and
     completed playoff weeks (their `points` become actual scores in the bracket sim).
-    `directory_gsis` (Sleeper id -> gsis id, from Sleeper's player directory) is a fallback
-    for players the nflverse roster data has no Sleeper id for.
     """
     gsis_pos = dict(zip(players["gsis_id"], players["position"], strict=True))
-    to_gsis = sleeper_id_lookup(players, directory_gsis)
+    to_gsis = sleeper_id_lookup(players)
 
     users_by_id = {u["user_id"]: u for u in users}
     unmatched: list[dict] = []
@@ -580,47 +567,44 @@ def league_from_sleeper(league: dict, rosters: list[dict], users: list[dict],
 
 
 def _sleeper_get(client, path: str):
-    """GET a Sleeper API path. Network trouble becomes a LeagueError (502)."""
+    """GET a Sleeper API path. None if there's no such thing (Sleeper answers 404, or "null");
+    network trouble becomes a LeagueError (502)."""
     import httpx
     try:
         r = client.get(path)
+        if r.status_code == 404:
+            return None
         r.raise_for_status()
         return r.json()
     except (httpx.HTTPError, ValueError) as e:  # ValueError: a body that isn't JSON
         raise LeagueError(f"Sleeper didn't answer ({e.__class__.__name__}); try again.") from e
 
 
-def fetch_sleeper(league_id: str, players: pd.DataFrame) -> tuple[League, list[dict]]:
+def _sleeper_pages(paths: list[str]) -> list:
+    """Several Sleeper pages at once, in the order asked for. One at a time, a league with a
+    whole season ahead of it took 20 round trips."""
+    from concurrent.futures import ThreadPoolExecutor
+
     import httpx
-    with httpx.Client(base_url=SLEEPER_API, timeout=15) as c:
-        def get(path):
-            return _sleeper_get(c, path)
-        league = get(f"/league/{league_id}")
-        if league is None:
-            raise LeagueNotFound(f"No Sleeper league with ID {league_id}.")
-        rosters = get(f"/league/{league_id}/rosters")
-        users = get(f"/league/{league_id}/users")
-        state = get("/state/nfl")
-        reg_end = int((league.get("settings") or {}).get("playoff_week_start") or 15) - 1
-        nfl_week = sleeper_week(state, league)
-        weeks = list(range(max(1, nfl_week), reg_end + 1))
-        # Finished playoff rounds, and the one being played (for points so far).
-        weeks += [w for w in sleeper_playoff_weeks(league) if w <= nfl_week]
-        matchups = {w: get(f"/league/{league_id}/matchups/{w}") or [] for w in weeks}
-    return league_from_sleeper(league, rosters, users, matchups, nfl_week, players,
-                               directory_gsis=_directory_gsis())
+    with (httpx.Client(base_url=SLEEPER_API, timeout=15, verify=certificates()) as c,
+          ThreadPoolExecutor(6) as pool):
+        return list(pool.map(lambda path: _sleeper_get(c, path), paths))
 
 
-def _directory_gsis() -> dict[str, str]:
-    """Sleeper id -> gsis id from the cached Sleeper directory ({} if it can't be loaded)."""
-    from ffproj.ingest.sleeper_players import load_directory
-    try:
-        d = load_directory()
-    except Exception as e:  # the league still loads, just without the fallback
-        log.warning("Sleeper directory unavailable (%s); skipping the id fallback", e)
-        return {}
-    d = d[d["gsis_id"].notna()]
-    return dict(zip(d["sleeper_id"], d["gsis_id"], strict=True))
+def fetch_sleeper(league_id: str, players: pd.DataFrame) -> tuple[League, list[dict]]:
+    base = f"/league/{league_id}"
+    league, rosters, users, state = _sleeper_pages(
+        [base, f"{base}/rosters", f"{base}/users", "/state/nfl"])
+    if league is None:
+        raise LeagueNotFound(f"No Sleeper league with ID {league_id}.")
+    reg_end = int((league.get("settings") or {}).get("playoff_week_start") or 15) - 1
+    nfl_week = sleeper_week(state or {}, league)
+    weeks = list(range(max(1, nfl_week), reg_end + 1))
+    # Finished playoff rounds, and the one being played (for points so far).
+    weeks += [w for w in sleeper_playoff_weeks(league) if w <= nfl_week]
+    pages = _sleeper_pages([f"{base}/matchups/{w}" for w in weeks])
+    matchups = {w: page or [] for w, page in zip(weeks, pages, strict=True)}
+    return league_from_sleeper(league, rosters or [], users or [], matchups, nfl_week, players)
 
 
 # ----------------------------------------------------------------------------- dispatch
@@ -708,7 +692,7 @@ def sleeper_user_leagues(username: str, season: int | None = None) -> dict:
     username = username.strip()
     if not _USERNAME.match(username):
         raise BadLeagueKey("That doesn't look like a Sleeper username.")
-    with httpx.Client(base_url=SLEEPER_API, timeout=15) as c:
+    with httpx.Client(base_url=SLEEPER_API, timeout=15, verify=certificates()) as c:
         user = _sleeper_get(c, f"/user/{username}")  # safe: checked against _USERNAME
         if not user:
             raise LeagueNotFound(f"No Sleeper user named {username!r}.")

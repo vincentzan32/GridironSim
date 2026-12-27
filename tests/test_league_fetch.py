@@ -8,10 +8,9 @@ import pytest
 
 from ffproj.config import get_settings
 from ffproj.ingest import league as lg
-from ffproj.ingest import sleeper_players
 
 PLAYERS = pd.DataFrame({"gsis_id": ["g1", "g2"], "name": ["Al One", "Bo Two"],
-                        "position": ["WR", "RB"], "sleeper_id": ["1", None],
+                        "position": ["WR", "RB"], "sleeper_id": ["1", "2"],
                         "espn_id": [None, None]})
 
 
@@ -49,8 +48,6 @@ def sleeper(monkeypatch):
     real = httpx.Client
     monkeypatch.setattr(httpx, "Client", lambda **kw: real(
         transport=httpx.MockTransport(handler), **kw))
-    monkeypatch.setattr(sleeper_players, "load_directory", lambda: pd.DataFrame(
-        {"sleeper_id": ["2", "3"], "gsis_id": ["g2", None]}))
     monkeypatch.setattr(lg, "_cache", type(lg._cache)())
     return state
 
@@ -59,7 +56,7 @@ def test_playoff_week_reads_this_weeks_live_points(sleeper):
     sleeper["pages"] = _pages(week=15)  # the only round: two teams make it
     league, unmatched = lg.fetch_sleeper("5", PLAYERS)
     assert league.current_week == 15 and unmatched == []
-    assert league.live_points == {"g1": 12.5, "g2": 9.0}  # g2 is matched by the directory
+    assert league.live_points == {"g1": 12.5, "g2": 9.0}
     assert [p for p in sleeper["asked"] if "matchups" in p] == ["/league/5/matchups/15"]
     assert any("TE premium" in n for n in league.notes)
 
@@ -77,8 +74,11 @@ def test_sleeper_problems_become_league_errors(sleeper, monkeypatch):
     sleeper["pages"], sleeper["missing"] = {}, 500
     with pytest.raises(lg.LeagueError):
         lg.fetch_sleeper("5", PLAYERS)
-    monkeypatch.setattr(sleeper_players, "load_directory", lambda: 1 / 0)
-    assert lg._directory_gsis() == {}
+
+
+def test_a_league_that_does_not_exist_says_so(sleeper):
+    with pytest.raises(lg.LeagueNotFound):  # Sleeper answers 404, which isn't an outage
+        lg.fetch_sleeper("999", PLAYERS)
 
 
 def test_fetch_league_caches_by_key(sleeper, monkeypatch):
@@ -138,4 +138,4 @@ def test_finished_weeks_are_fetched_for_the_season_review(sleeper):
     weeks = lg.fetch_sleeper_results("5", [1, 2], PLAYERS)
     assert [(w.week, w.team_id, w.opponent, w.points) for w in weeks] == [
         (1, "1", "2", 50.0), (1, "2", "1", 40.0), (2, "1", "2", 50.0), (2, "2", "1", 40.0)]
-    assert weeks[1].players == {"g2": 9.0}  # matched through Sleeper's directory
+    assert weeks[1].players == {"g2": 9.0}

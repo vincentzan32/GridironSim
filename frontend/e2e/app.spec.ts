@@ -63,7 +63,7 @@ test('week selector switches the projected week', async ({ page }) => {
 test('player search is forgiving and opens the player page', async ({ page }) => {
   await page.goto('/player/00-0036900')
   await expect(page.getByRole('heading', { name: "Ja'Marr Chase" })).toBeVisible()
-  await page.getByRole('combobox').fill('amonra')  // no hyphen, no space
+  await page.getByRole('combobox', { name: /search/i }).fill('amonra')  // no hyphen, no space
   await page.getByRole('option', { name: /Amon-Ra St\. Brown/ }).click()
   await expect(page.getByRole('heading', { name: 'Amon-Ra St. Brown' })).toBeVisible()
   await expect(page.getByText('Rest of season')).toBeVisible()
