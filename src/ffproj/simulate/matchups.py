@@ -49,6 +49,16 @@ def active(league: League, team_id: str) -> list[str]:
     return [p for p in team.player_ids if p not in out]
 
 
+def swing(points: np.ndarray, won: np.ndarray) -> dict:
+    """How much a player's day matters: his team's win chance in the quarter of simulations
+    where he scores least, and in the quarter where he scores most."""
+    order = np.argsort(points, kind="stable")
+    n = len(order) // 4
+    bad, good = order[:n], order[-n:]
+    return {"bad": float(won[bad].mean()), "good": float(won[good].mean()),
+            "bad_points": float(points[bad].max()), "good_points": float(points[good].min())}
+
+
 def week_matchups(league: League, book: Book, n_sims: int = DEFAULT_SIMS, seed: int = 0
                   ) -> list[dict]:
     """One entry per game this week, closest first. `book` should have started games counted
@@ -95,6 +105,11 @@ def week_matchups(league: League, book: Book, n_sims: int = DEFAULT_SIMS, seed: 
     out = []
     for a, b in games:
         (sa, ta), (sb, tb) = side(a), side(b)
-        p = float(np.mean(ta > tb) + 0.5 * np.mean(ta == tb))
+        won = (ta > tb) + 0.5 * (ta == tb)
+        p = float(won.mean())
+        for s, result in ((sa, won), (sb, 1 - won)):
+            for player in s["players"]:
+                player["swing"] = swing(draws.get(week, player["player_id"]), result) if (
+                    player["left"]) else None
         out.append({"a": {**sa, "win_prob": p}, "b": {**sb, "win_prob": 1 - p}})
     return sorted(out, key=lambda g: abs(g["a"]["win_prob"] - 0.5))
