@@ -21,7 +21,8 @@ function pageTitles(): Plugin {
     configResolved(c) { out = path.resolve(c.root, c.build.outDir) },
     closeBundle() {
       const html = readFileSync(path.join(out, 'index.html'), 'utf8')
-      for (const p of pages) {
+      // The home page's own file also answers for player pages, so it keeps the general title.
+      for (const p of pages.filter((p) => p.path !== '/')) {
         const title = esc(`${p.title} · GridironSim`)
         const page = html
           .replace(/<title>.*?<\/title>/, `<title>${title}</title>`)
