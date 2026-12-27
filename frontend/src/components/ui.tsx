@@ -114,6 +114,17 @@ export function PositionBadge({ pos }: { pos: string | null }) {
 
 const OUT = new Set(['Out', 'IR', 'PUP', 'NFI', 'Sus', 'NA', 'DNR', 'COV', 'Doubtful'])
 
+/** Marks a player whose game has started: his projection is the one from before kickoff. */
+export function GameTag({ game }: { game: 'live' | 'final' | null | undefined }) {
+  if (!game) return null
+  return (
+    <span title="The projection shown is from before kickoff" className="rounded px-1.5 py-px text-[10.5px] font-bold"
+      style={{ background: game === 'live' ? 'var(--critical-soft)' : 'var(--surface-2)', color: game === 'live' ? 'var(--critical)' : 'var(--text-secondary)' }}>
+      {game === 'live' ? 'Live' : 'Final'}
+    </span>
+  )
+}
+
 /** A player's injury status, red when he isn't expected to play. */
 export function InjuryTag({ status }: { status: string | null | undefined }) {
   if (!status) return null
