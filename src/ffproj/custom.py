@@ -154,8 +154,8 @@ def adjust(d: pd.DataFrame, up: pd.Series, down: pd.Series, mean: str = "mean",
     """Projections moved by the points a league's rules add (`up`) and take away (`down`).
 
     Points added make the range wider in proportion: they come from the same big games that
-    make a player's ceiling. Points taken away only shift it. On 2024-25 games,
-    under seven sets of rules, that beat only shifting it nearly every time.
+    make a player's ceiling. Points taken away only shift it. On 2025 games,
+    under eight sets of rules, that beat only shifting it nearly every time.
     """
     up, down = (s.reindex(d.index).fillna(0.0) for s in (up, down))
     out, old = d.copy(), d[mean]

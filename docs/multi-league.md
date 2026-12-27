@@ -64,7 +64,7 @@ format, written like `ppr~bonus_rec_te:0.5,pass_td:2`, so everything that takes 
   | 0.1 per completion | −1.3 → +0.7 | 8.02 → 7.84 | 73% → 79% |
 
   Quarterbacks' ranges hold 76% under normal scoring, so with 6-point TDs they're still a
-  bit too narrow. The stretch rule was picked on 2024–25 games, so 2025 isn't a clean test.
+  bit too narrow. The stretch rule was picked on 2025 games, so only 2026 is a clean test of it.
 - Not covered: first downs (Sleeper's projected first downs are just yards ÷ 10), bonuses for
   long plays or big games, and custom kicker or defense scoring. Those get a note.
 
