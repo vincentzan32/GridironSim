@@ -134,7 +134,7 @@ def project_week(tables: Tables, season: int, week: int, model: ProductionModel,
     targets = inference_targets(season, week, tables.roster_weeks, tables.games,
                                 tables.players, tables.injuries)
     feats = build_features(targets, history, tables.games, tables.players,
-                           roster_weeks=tables.roster_weeks, injuries=tables.injuries)
+                           **tables.context(fmt))
     preds = apply_market(model.predict(feats), feats, tables.market, season, week, fmt)
     feats = feats.loc[preds.index]
     out = feats[["player_id", "player_name", "position", "team", "opponent", "season",
@@ -160,8 +160,7 @@ def project_weeks(tables: Tables, season: int, weeks: list[int], model: Producti
             book[w] = pd.DataFrame(columns=["position", "mean"])
             continue
         feats = build_features(targets, tables.history_for(fmt), tables.games,
-                               tables.players, asof=asof,
-                               roster_weeks=tables.roster_weeks, injuries=tables.injuries)
+                               tables.players, asof=asof, **tables.context(fmt))
         preds = apply_market(model.predict(feats), feats, tables.market, season, w, fmt)
         feats = feats.loc[preds.index]
         df = pd.concat([feats[["player_id", "player_name", "team", "opponent"]],

@@ -74,6 +74,45 @@ def load_adp(target: int, path: Path = ADP_HISTORY, fetch: Callable = fetch_adp)
     return pd.concat([f for f in frames if not f.empty], ignore_index=True)
 
 
+def with_player_ids(adp: pd.DataFrame, players: pd.DataFrame) -> pd.DataFrame:
+    """ADP rows with our player id. Someone we can't match keeps "sleeper-<id>": a rookie can
+    be drafted before nflverse knows him."""
+    ids = players.dropna(subset=["sleeper_id"]).drop_duplicates("sleeper_id")
+    names = {(_norm_name(n), p): g for g, n, p in zip(
+        players["gsis_id"], players["name"].fillna(""), players["position"], strict=True)}
+    d = adp.copy()
+    d["player_id"] = d["sleeper_id"].astype(str).map(
+        dict(zip(ids["sleeper_id"].astype(str), ids["gsis_id"], strict=True)))
+    dst = d["position"] == "DEF"
+    d.loc[dst, "player_id"] = d.loc[dst, "sleeper_id"].replace({"LAR": "LA"})
+    # nflverse has no Sleeper id for some players: fall back to name and position.
+    by_name = pd.Series([names.get((_norm_name(n), p)) for n, p in
+                         zip(d["name"], d["position"], strict=True)], index=d.index, dtype=object)
+    d["player_id"] = d["player_id"].fillna(by_name)
+    d["player_id"] = d["player_id"].fillna("sleeper-" + d["sleeper_id"].astype(str))
+    return d
+
+
+def preseason_adp(players: pd.DataFrame, season: int, path: Path = ADP_HISTORY,
+                  fetch: Callable = fetch_adp) -> pd.DataFrame:
+    """Draft position before each season up to `season`, for the weekly model's features: one
+    row per player-season, a column per scoring format. Only a season missing from the
+    committed file is downloaded; if that fails, that season simply has none."""
+    have = (pd.read_csv(path, dtype={"sleeper_id": str}) if path.exists()
+            else pd.DataFrame(columns=ADP_COLUMNS))
+    frames = [have[have["season"] <= season]]
+    if season not in set(have["season"]):
+        try:
+            frames.append(fetch(season))
+        except Exception as e:  # projections without it beat no projections
+            log.warning("no ADP for %s: %s", season, e)
+    frames = [f for f in frames if not f.empty]
+    if not frames:
+        return pd.DataFrame(columns=["player_id", "season", *ADP_KEYS])
+    d = with_player_ids(pd.concat(frames, ignore_index=True), players)
+    return d[["player_id", "season", *ADP_KEYS]].drop_duplicates(["player_id", "season"])
+
+
 # ----------------------------------------------------------------------- features
 def season_totals(player_weeks: pd.DataFrame, fmt: str) -> pd.DataFrame:
     """Points and games per player and regular season, in a scoring format."""
@@ -90,20 +129,7 @@ def draft_frame(adp: pd.DataFrame, totals: pd.DataFrame, players: pd.DataFrame, 
     """One row per drafted player-season: what was known before the season
     (ADP, `rank` within the position, age, last season), and `points`
     (what he went on to score; 0 if he never played, missing if the season isn't played)."""
-    ids = players.dropna(subset=["sleeper_id"]).drop_duplicates("sleeper_id")
-    names = {(_norm_name(n), p): g for g, n, p in zip(
-        players["gsis_id"], players["name"].fillna(""), players["position"], strict=True)}
-    d = adp.dropna(subset=[fmt]).rename(columns={fmt: "adp"}).copy()
-    d["player_id"] = d["sleeper_id"].astype(str).map(
-        dict(zip(ids["sleeper_id"].astype(str), ids["gsis_id"], strict=True)))
-    dst = d["position"] == "DEF"
-    d.loc[dst, "player_id"] = d.loc[dst, "sleeper_id"].replace({"LAR": "LA"})
-    # nflverse has no Sleeper id for some players: fall back to name and position.
-    by_name = pd.Series([names.get((_norm_name(n), p)) for n, p in
-                         zip(d["name"], d["position"], strict=True)], index=d.index, dtype=object)
-    d["player_id"] = d["player_id"].fillna(by_name)
-    # A rookie can be drafted before nflverse knows him: keep him under his Sleeper id.
-    d["player_id"] = d["player_id"].fillna("sleeper-" + d["sleeper_id"].astype(str))
+    d = with_player_ids(adp.dropna(subset=[fmt]).rename(columns={fmt: "adp"}), players)
     d["rank"] = d.groupby(["season", "position"])["adp"].rank(method="first")
     prev = totals.assign(season=totals["season"] + 1).rename(
         columns={"games": "last_games", "points": "last_points"})

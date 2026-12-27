@@ -11,9 +11,18 @@ import logging
 
 import nflreadpy as nfl
 import pandas as pd
+from sqlalchemy import Engine, text
 
 from ffproj.config import ARTIFACTS_DIR, HISTORY_SEASONS, ScoringRules, get_settings
-from ffproj.db.models import Game, InjuryReport, Player, PlayerWeek, RosterWeek, SnapCount
+from ffproj.db.models import (
+    DepthChart,
+    Game,
+    InjuryReport,
+    Player,
+    PlayerWeek,
+    RosterWeek,
+    SnapCount,
+)
 from ffproj.db.session import get_engine
 from ffproj.db.upsert import upsert_df
 from ffproj.ingest import clean
@@ -21,6 +30,24 @@ from ffproj.ingest.nflverse import load_dataset, load_players
 from ffproj.ingest.scoring import compare_to_nflverse
 
 log = logging.getLogger("ingest")
+
+
+def store_depth_charts(engine: Engine, games: pd.DataFrame, seasons: list[int],
+                       refresh: bool, refresh_current: bool) -> int:
+    """Replace each season's depth charts. (An upsert would leave players a team has since
+    dropped on the charts of the weeks to come.)"""
+    n = 0
+    for season in seasons:
+        fresh = refresh or (refresh_current and season == nfl.get_current_season())
+        charts = clean.clean_depth_charts(load_dataset("depth_charts", [season], refresh=fresh),
+                                          games, season)
+        if charts.empty:
+            continue
+        with engine.begin() as conn:
+            conn.execute(text("delete from depth_charts where season = :s"), {"s": season})
+        n += upsert_df(engine, DepthChart.__table__, charts,
+                       ["player_id", "season", "week", "team"])
+    return n
 
 
 def run(seasons: list[int], refresh: bool = False, refresh_current: bool = False) -> None:
@@ -74,10 +101,12 @@ def run(seasons: list[int], refresh: bool = False, refresh_current: bool = False
     upsert_df(engine, InjuryReport.__table__, clean.clean_injuries(injuries_raw),
               ["player_id", "season", "week"])
 
+    charts = store_depth_charts(engine, games, seasons, refresh, refresh_current)
+
     print("\n=== Ingest summary ===")
     print(player_weeks.groupby(["season", "position"]).size().unstack(fill_value=0))
     print(f"players: {len(players)}  games: {len(games)}  snap rows: {len(snaps)}  "
-          f"roster rows: {len(roster_weeks)}")
+          f"roster rows: {len(roster_weeks)}  depth chart rows: {charts}")
     print(f"snap-count ID match rate: {match_rate:.1%}")
     print(f"scoring mismatches vs nflverse: {len(mismatches)} of {len(offense)} "
           f"(see data/artifacts/scoring_mismatches.csv)")

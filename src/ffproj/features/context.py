@@ -23,12 +23,14 @@ FORM_FEATURES = (
     + [f"ewm{h}_{c}" for h in HALF_LIVES for c in EWM_STATS]
     + [f"last_{c}" for c in LAST_STATS]
 )
+CHART_FEATURES = ["chart_depth", "chart_rank", "adp"]
 ROLE_FEATURES = ["pos_rank", "pos_x_share", "is_qb1", "new_team", "qb_epa", "qb_attempts",
                  "qb_points"]
 HEALTH_FEATURES = ["injury_report", "practice_report"] + [
     f"vacated_{scope}_{c}" for scope in ("team", "pos") for c in ("targets", "carries", "x")]
-CONTEXT_FEATURES = FORM_FEATURES + ROLE_FEATURES + HEALTH_FEATURES
+CONTEXT_FEATURES = FORM_FEATURES + ROLE_FEATURES + CHART_FEATURES + HEALTH_FEATURES
 
+UNDRAFTED = 300.0
 DOUBTFUL = 2  # injury_report: 0 none, 1 questionable, 2 doubtful, 3 out
 RECENT_GAMES = 6  # an absent player's work is "vacated" only if he played for the team lately
 VACATED = {"targets": "ewm2_target_share", "carries": "ewm2_carry_share", "x": "ewm2_x_points"}
@@ -90,9 +92,39 @@ def _week_players(targets: pd.DataFrame, roster_weeks: pd.DataFrame | None) -> p
         ["player_id", "season", "week"], keep="first")
 
 
+def _add_charts(p: pd.DataFrame, out: pd.Series, charts: pd.DataFrame | None,
+                adp: pd.DataFrame | None) -> pd.DataFrame:
+    """Depth chart and preseason draft position: what a player's role is *meant* to be, which
+    past usage can't show for a new starter, a rookie or someone who changed teams.
+
+    chart_depth: 1 = listed starter (NaN: not on the chart).
+    chart_rank: place at the position once absent teammates are skipped, so the backup is
+    first when the starter is out.
+    adp: average draft position before the season; UNDRAFTED if nobody drafted him.
+    """
+    if charts is None or charts.empty:
+        p["chart_depth"] = np.nan
+    else:
+        c = charts[["player_id", "season", "week", "team", "depth"]].rename(
+            columns={"depth": "chart_depth"})
+        p = p.merge(c, on=["player_id", *TEAM_WEEK], how="left")
+    here = ~out.to_numpy() & p["chart_depth"].notna()
+    order = p.loc[here].sort_values(["chart_depth", "ewm2_x_points"], ascending=[True, False],
+                                    kind="stable")
+    p["chart_rank"] = order.groupby([*TEAM_WEEK, "position"]).cumcount() + 1.0
+    if adp is None or adp.empty:
+        p["adp"] = np.nan
+    else:
+        p = p.merge(adp[["player_id", "season", "adp"]], on=["player_id", "season"], how="left")
+        p.loc[p["season"].isin(adp["season"]), "adp"] = p["adp"].fillna(UNDRAFTED)
+    return p
+
+
 def add_context(targets: pd.DataFrame, history: pd.DataFrame,
                 roster_weeks: pd.DataFrame | None = None,
-                injuries: pd.DataFrame | None = None) -> pd.DataFrame:
+                injuries: pd.DataFrame | None = None,
+                charts: pd.DataFrame | None = None,
+                adp: pd.DataFrame | None = None) -> pd.DataFrame:
     """Attach CONTEXT_FEATURES. `targets` needs player_id, team, position, season, week and
     `t_join` (form is taken from games strictly before it)."""
     offense = history[history["position"].astype(str).isin(["QB", "RB", "WR", "TE"])]
@@ -129,11 +161,15 @@ def add_context(targets: pd.DataFrame, history: pd.DataFrame,
     p["pos_rank"] = x.groupby(keys).rank(ascending=False, method="first")
     p["pos_x_share"] = x / x.groupby(keys).transform("sum").replace(0, np.nan)
 
-    # The team's likely starting QB: most recent attempts, discounted for weeks missed.
+    p = _add_charts(p, out, charts, adp)
+
+    # The team's likely starting QB: the highest on the depth chart who is available, else
+    # the one with the most recent attempts, discounted for weeks missed.
     qb = p[~out & (p["position"] == "QB")].copy()
     missed = (games_ago.loc[qb.index] - 1).clip(0, 8).where(same_season.loc[qb.index], 0)
     qb["pick"] = qb["ewm2_attempts"].fillna(0) * recent.loc[qb.index] / (1 + 0.3 * missed)
-    qb = (qb.sort_values("pick", ascending=False, kind="stable").drop_duplicates(TEAM_WEEK)
+    qb = (qb.sort_values(["chart_depth", "pick"], ascending=[True, False], kind="stable")
+          .drop_duplicates(TEAM_WEEK)
           .rename(columns={"player_id": "qb_id", "ewm8_epa_per_att": "qb_epa",
                            "ewm8_attempts": "qb_attempts", "ewm8_fantasy_points": "qb_points"}))
     p = p.merge(qb[[*TEAM_WEEK, "qb_id", "qb_epa", "qb_attempts", "qb_points"]],

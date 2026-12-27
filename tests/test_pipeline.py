@@ -5,6 +5,7 @@ import json
 import runpy
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -33,6 +34,17 @@ class Polars:
 
     def to_pandas(self):
         return self.df
+
+
+def _chart(season) -> pd.DataFrame:
+    """Depth charts in the shape nflverse used that year: weekly, or dated since 2025."""
+    who = [(f"00-{t}{i}", t, pos) for t in TEAMS for i, (pos, _) in enumerate(ROSTER)]
+    if season >= 2025:
+        return pd.DataFrame([dict(season=season, dt=f"{season}-08-01T09:00:00Z", team=t, gsis_id=p,
+                                  pos_abb=pos, pos_rank=1) for p, t, pos in who])
+    return pd.DataFrame([dict(
+        season=season, week=float(w), game_type="REG", formation="Offense", position=pos,
+        depth_team="1", club_code=t, gsis_id=p) for p, t, pos in who for w in range(1, WEEKS + 1)])
 
 
 def make_raw(seed=0) -> dict[str, pd.DataFrame]:
@@ -93,7 +105,8 @@ def make_raw(seed=0) -> dict[str, pd.DataFrame]:
         pfr_id=f"pfr{p}", espn_id=f"e{p}") for p, _, pos, _ in people])
     return {"schedules": pd.DataFrame(games), "player_stats": pd.DataFrame(stats),
             "rosters_weekly": pd.DataFrame(rosters), "snap_counts": pd.DataFrame(snaps),
-            "ff_opportunity": pd.DataFrame(opp), "injuries": injuries, "players": directory}
+            "ff_opportunity": pd.DataFrame(opp), "injuries": injuries, "players": directory,
+            "depth_charts": pd.concat([_chart(s) for s in SEASONS], ignore_index=True)}
 
 
 @pytest.fixture(scope="module")
@@ -120,11 +133,18 @@ def world(tmp_path_factory):
     mp.setattr("ffproj.db.session.get_engine", lambda: engine)
     mp.setattr(predict, "load_directory", lambda: pd.DataFrame({
         "sleeper_id": ["s00-GB3"], "injury_status": ["IR"]}))
+    mp.setattr("ffproj.features.load.preseason_adp", lambda players, season: pd.DataFrame(
+        [{"player_id": "00-DET3", "season": s, "ppr": 9.0, "half": 9.5, "std": 11.0}
+         for s in SEASONS]))
     mp.setattr(nflverse.nfl, "get_current_season", lambda: 2026)
     mp.setattr(nflverse.nfl, "load_players", lambda: Polars(raw["players"]))
+    def season_file(name, seasons):
+        d = raw[name][raw[name]["season"].isin(seasons)].reset_index(drop=True)
+        # Each season's chart file has only the columns nflverse used that year.
+        return Polars(d.dropna(axis=1, how="all") if name == "depth_charts" else d)
+
     for name in nflverse._LOADERS:
-        mp.setitem(nflverse._LOADERS, name, lambda seasons, name=name: Polars(
-            raw[name][raw[name]["season"].isin(seasons)].reset_index(drop=True)))
+        mp.setitem(nflverse._LOADERS, name, partial(season_file, name))
     # Tiny data needs few trees, and few threads.
     mp.setitem(OFFENSE_PARAMS, "num_threads", 2)
     yield SimpleNamespace(engine=engine, raw=raw, root=root, mp=mp)
@@ -171,6 +191,8 @@ def test_ingest_stores_every_table_once(ingested):
     assert pw.loc[pw["position"] == "WR", "x_points"].notna().all()
     assert len(table(ingested, "games")) == 6 * 6 * 4
     assert (table(ingested, "injury_reports")["injury_report"] == 1).all()
+    # Every team, every week, both chart formats: 6 skill players (kickers aren't charted).
+    assert len(table(ingested, "depth_charts")) == 6 * 6 * 8 * 6
     assert (ingested.root / "artifacts" / "scoring_mismatches.csv").exists()
     run_script(ingested, "ingest", "--seasons", 2026, "--refresh-current")
     assert len(table(ingested, "player_weeks")) == len(pw)  # safe to run again

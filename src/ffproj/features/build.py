@@ -188,7 +188,9 @@ def _fill_missing_lines(df: pd.DataFrame, games: pd.DataFrame) -> pd.DataFrame:
 def build_features(targets: pd.DataFrame, history: pd.DataFrame, games: pd.DataFrame,
                    players: pd.DataFrame, asof: tuple[int, int] | None = None,
                    roster_weeks: pd.DataFrame | None = None,
-                   injuries: pd.DataFrame | None = None) -> pd.DataFrame:
+                   injuries: pd.DataFrame | None = None,
+                   charts: pd.DataFrame | None = None,
+                   adp: pd.DataFrame | None = None) -> pd.DataFrame:
     """Attach pre-game features to `targets`.
 
     `targets` needs: player_id, position, season, week, game_id, team, opponent
@@ -223,7 +225,7 @@ def build_features(targets: pd.DataFrame, history: pd.DataFrame, games: pd.DataF
     df["weeks_since_last_game"] = np.where(new_season, np.nan,
                                            df["ref_week"] - df["last_week"])
 
-    df = add_context(df, history, roster_weeks, injuries)
+    df = add_context(df, history, roster_weeks, injuries, charts, adp)
 
     # Opponent defense vs this position.
     dfn = _defense_rolling(history).rename(columns={"t": "t_join"}).sort_values("t_join")
