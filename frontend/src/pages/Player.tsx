@@ -3,7 +3,7 @@ import { api } from '../api'
 import { GamesChart, RangeAxis, RangeBar, RangeKey } from '../components/charts'
 import { PlayerStats } from '../components/PlayerStats'
 import { OwnerTag } from '../components/owners'
-import { EmptyState, ErrorBox, GameTag, Icon, InjuryTag, Loading, PageTitle, PlayerSearch, PositionBadge, StatTile } from '../components/ui'
+import { EmptyState, ErrorBox, GameTag, Icon, InjuryTag, Loading, PageTitle, PlayerSearch, PositionBadge, StatTile, WindTag } from '../components/ui'
 import { pts, useAsync, useWidth } from '../hooks'
 import { SCORING_LABEL, useLeague } from '../league'
 import { useOwners } from '../owners'
@@ -56,7 +56,7 @@ export default function Player() {
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-5">
             <section className="card p-5 sm:p-6 lg:col-span-3">
               <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
-                <h2 className="font-semibold">Week {head.week} <span className="muted font-normal">vs {head.opponent}</span> <GameTag game={head.game} /></h2>
+                <h2 className="font-semibold">Week {head.week} <span className="muted font-normal">vs {head.opponent}</span> <GameTag game={head.game} /> <WindTag mph={head.wind} /></h2>
                 <RangeKey />
               </div>
               <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -105,7 +105,7 @@ export default function Player() {
                     {d.upcoming.map((u) => (
                       <tr key={u.week}>
                         <td className="py-2 pr-2 pl-6 font-semibold">{u.week}</td>
-                        <td className="muted px-2 text-xs font-medium">vs {u.opponent}</td>
+                        <td className="muted px-2 text-xs font-medium">vs {u.opponent} <WindTag mph={u.wind} /></td>
                         <td className="tabular px-2 text-right text-[15px] font-bold">{pts(u.mean)}</td>
                         <td className="muted tabular px-2 text-right text-xs">{pts(u.quantiles['0.10'])}–{pts(u.quantiles['0.90'])}</td>
                         <td className="hidden px-6 md:table-cell"><RangeBar q={u.quantiles} mean={u.mean} domain={domain} width={340} label={`Week ${u.week}`} /></td>

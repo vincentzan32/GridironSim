@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api, type PlayerHit, type Projection, type StartOptions } from '../api'
 import calibration from '../calibration.json'
 import { RangeAxis, RangeBar, RangeKey, WinSplit } from '../components/charts'
-import { EmptyState, ErrorBox, GameTag, Icon, InjuryTag, Loading, PageTitle, PlayerSearch, PositionBadge } from '../components/ui'
+import { EmptyState, ErrorBox, GameTag, Icon, InjuryTag, Loading, PageTitle, PlayerSearch, PositionBadge, WindTag } from '../components/ui'
 import { pct, pts, useAsync, useWidth } from '../hooks'
 import { useLeague } from '../league'
 
@@ -188,6 +188,7 @@ function Options({ o, loading }: { o: StartOptions; loading: boolean }) {
                 <span className="faint text-xs font-medium">{p.team} vs {p.opponent}</span>
                 <InjuryTag status={p.injury} />
                 <GameTag game={p.game} />
+        <WindTag mph={p.wind} />
                 <span className="tabular ml-auto text-sm"><strong>{pts(p.mean)}</strong> <span className="muted">proj · best of these {pct(p_top)}</span></span>
               </div>
               <RangeBar q={p.quantiles} mean={p.mean} domain={domain} width={width} color="var(--series-1)" label={p.name ?? undefined} />
@@ -253,6 +254,7 @@ function PlayerCard({ p, prob, color, winner }: { p: Projection; prob: number; c
         <span className="faint text-xs font-medium">{p.team} vs {p.opponent}</span>
         <InjuryTag status={p.injury} />
         <GameTag game={p.game} />
+        <WindTag mph={p.wind} />
         {winner && !p.game && <span className="ml-auto rounded-full px-2 py-0.5 text-[11px] font-bold"
           style={{ background: 'var(--good-soft)', color: 'var(--good)' }}>START</span>}
       </div>

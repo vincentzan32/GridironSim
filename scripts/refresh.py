@@ -24,6 +24,7 @@ from ffproj.db.upsert import upsert_df
 from ffproj.ingest.market import sync_market
 from ffproj.ingest.nflverse import is_published, upcoming_season
 from ffproj.ingest.sleeper_players import load_directory
+from ffproj.ingest.weather import sync_wind
 from ffproj.models.draft import build_board
 from ffproj.models.predict import next_week
 from ffproj.models.predict import run as run_predictions
@@ -95,6 +96,7 @@ def main() -> None:
         subprocess.run([sys.executable, str(SCRIPTS / "train.py")], check=True)
     engine = get_engine()
     optional("Sleeper and ESPN projections", sync_other_sites, engine)
+    optional("wind forecasts", sync_wind, engine)
     books = run_predictions(engine)
     for fmt, book in books.items():
         print(f"projections written ({fmt}):", {w: len(b) for w, b in book.items()})

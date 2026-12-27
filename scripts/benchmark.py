@@ -28,11 +28,13 @@ from ffproj.db.session import get_engine
 from ffproj.features.build import feature_columns, special_feature_columns
 from ffproj.ingest.market import load_market, match_players
 from ffproj.ingest.sleeper_players import load_directory
+from ffproj.ingest.weather import past_wind
 from ffproj.models import evaluate as ev
 from ffproj.models.baselines import season_avg_baseline
 from ffproj.models.blend import blend, market_wide
 from ffproj.models.pairs import CLOSE, calibration, right_calls
 from ffproj.models.train import BASE_PARAMS, OFFENSE_PARAMS, fit_model_set
+from ffproj.models.wind import apply_wind
 
 SEASONS = (2023, 2024, 2025, 2026)
 SHOWN = SEASONS[-2:]  # seasons kept for the website
@@ -76,17 +78,28 @@ def replay(df: pd.DataFrame, season: int, positions: list[str], columns, model: 
     ms.quantile_offsets = meta["quantile_offsets"]
     test["season_avg"] = season_avg_baseline(test)
     test["position"] = test["position"].astype(str)
-    return pd.concat([test[[*KEY, "position", Y, "season_avg"]], ms.predict(
+    return pd.concat([test[[*KEY, "team", "position", Y, "season_avg"]], ms.predict(
         df.loc[test.index])], axis=1)
 
 
-def add_sources(pred: pd.DataFrame, market: pd.DataFrame, fmt: str) -> pd.DataFrame:
-    """Blend the model's predictions (kept as `own`) with the sites' and attach theirs."""
+def add_sources(pred: pd.DataFrame, market: pd.DataFrame, fmt: str, games: pd.DataFrame
+                ) -> pd.DataFrame:
+    """Blend the model's predictions (kept as `own`) with the sites', attach theirs, and allow
+    for the wind that was forecast (`no_wind` keeps the blend without that)."""
     d = pred.merge(market_wide(market, fmt), on=KEY, how="left")
     qcols = ["mean", *[c for c in d if c.startswith("q")]]
     d["own"] = d["mean"]
     d[qcols] = blend(d[qcols], d[["sleeper", "espn"]])
+    d["no_wind"] = d["mean"]
+    d[qcols] = apply_wind(d[qcols], d, games)
     return d
+
+
+def with_past_wind(games: pd.DataFrame, seasons) -> pd.DataFrame:
+    """Games with the wind forecast from before each one (live forecasts aren't kept for
+    seasons before this was added)."""
+    wind = pd.concat([past_wind(games, s) for s in seasons])
+    return games.assign(wind=games["game_id"].map(wind))
 
 
 def bootstrap(d: pd.DataFrame, ours: str, theirs: str, n: int = 4000, seed: int = 0) -> dict:
@@ -114,7 +127,8 @@ def blended(engine: Engine, seasons: list[int] | tuple[int, ...], others: bool =
         jobs += [(f, s) for f in FORMAT_LABELS if f != "ppr" for s in seasons if s in SHOWN]
     with ProcessPoolExecutor(WORKERS) as pool:
         preds = pd.concat(pool.map(walk_forward, jobs), ignore_index=True)
-    return pd.concat([add_sources(g, market, f) for f, g in preds.groupby("fmt")])
+    games = with_past_wind(pd.read_sql("select * from games", engine), seasons)
+    return pd.concat([add_sources(g, market, f, games) for f, g in preds.groupby("fmt")])
 
 
 def startable(d: pd.DataFrame) -> pd.DataFrame:
@@ -154,6 +168,14 @@ def report(d: pd.DataFrame, cal: pd.DataFrame) -> str:
             verdict = "better" if hi < 0 else "worse" if lo > 0 else "within noise"
             lines.append(f"- vs {name}, {metric.upper()}: **{m:+.3f}** "
                          f"(95% interval {lo:+.3f} to {hi:+.3f}): {verdict}")
+    wind = []
+    for season, g in [*top.groupby("season"), ("All", top)]:
+        windy = g[g["mean"] != g["no_wind"]]
+        if len(windy):
+            wind.append({"season": season, "player-games changed": len(windy), **{
+                f"{m.__name__.upper()} {when}": round(m(windy[Y], windy[c]), 3)
+                for m in (ev.mae, ev.rmse) for c, when in (("no_wind", "before"),
+                                                           ("mean", "after"))}})
     cal_text = pd.DataFrame({"we said": cal["said"].map("{:.1%}".format),
                              "it happened": cal["did"].map("{:.1%}".format),
                              "pairs": cal["pairs"]})
@@ -196,6 +218,15 @@ counts as at most 4 points from the sites' average: gaps that big are mostly new
 (`src/ffproj/models/blend.py`). On its own our model is about level with the sites. The
 blend wins because the three make partly different mistakes. Weights fitted on past seasons,
 and feeding the sites' numbers to the model as features, did no better, so it stays simple.
+
+## Wind
+Passing gets harder in wind, and the average of the three still misses some of that. In a
+forecast above 8 mph, outdoors, quarterbacks lose 0.2 points per mph, receivers and tight ends
+0.1 and kickers 0.08 (`src/ffproj/models/wind.py`). The sizes come from 2018-22; below is what
+they did to the games they changed, using the forecast from the day before (2023: from just
+before kickoff).
+
+{pd.DataFrame(wind).to_markdown(index=False)}
 
 ## Caveats
 - The gains are small, because weekly fantasy scores are mostly luck: no source gets the

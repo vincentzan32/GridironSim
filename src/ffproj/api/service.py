@@ -183,6 +183,7 @@ class Service:
             "team": row.get("team"), "opponent": row.get("opponent"),
             "injury": row.get("injury") or None,
             "game": game_state(row.get("team"), left),
+            "wind": None if pd.isna(wind := row.get("wind")) else round(float(wind)),
             "season": season, "week": week, "mean": round(float(row["mean"]), 2),
             "quantiles": {c[1:]: round(float(row[c]), 2) for c in QCOLS},
         }

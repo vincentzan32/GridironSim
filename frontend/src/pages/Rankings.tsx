@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { RangeAxis, RangeBar, RangeKey } from '../components/charts'
 import { OwnerFilterSelect, OwnerTag } from '../components/owners'
-import { ErrorBox, GameTag, InjuryTag, Loading, PageTitle, PositionBadge, Segmented } from '../components/ui'
+import { ErrorBox, GameTag, InjuryTag, Loading, PageTitle, PositionBadge, Segmented, WindTag } from '../components/ui'
 import { pts, useAsync, useCanHover, useMediaQuery, usePhone } from '../hooks'
 import { SCORING_ADJ, useLeague } from '../league'
 import { matchesOwner, useOwners, type OwnerFilter } from '../owners'
@@ -85,7 +85,7 @@ export default function Rankings() {
                         <PositionBadge pos={r.position} />
                         {phone ? (
                           <span className="min-w-0">
-                            <Link to={`/player/${r.player_id}`} className="font-semibold hover:text-[var(--accent)]">{r.name}</Link> <InjuryTag status={r.injury} /> <GameTag game={r.game} />
+                            <Link to={`/player/${r.player_id}`} className="font-semibold hover:text-[var(--accent)]">{r.name}</Link> <InjuryTag status={r.injury} /> <GameTag game={r.game} /> <WindTag mph={r.wind} />
                             <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
                               <span className="faint text-xs font-medium">{r.team}{r.opponent ? ` vs ${r.opponent}` : ''}</span>
                               {owners && <OwnerTag owners={owners} playerId={r.player_id} />}
@@ -93,7 +93,7 @@ export default function Rankings() {
                           </span>
                         ) : (
                           <>
-                            <Link to={`/player/${r.player_id}`} className="font-semibold hover:text-[var(--accent)]">{r.name}</Link> <InjuryTag status={r.injury} /> <GameTag game={r.game} />
+                            <Link to={`/player/${r.player_id}`} className="font-semibold hover:text-[var(--accent)]">{r.name}</Link> <InjuryTag status={r.injury} /> <GameTag game={r.game} /> <WindTag mph={r.wind} />
                             <span className="faint text-xs font-medium">{r.team}</span>
                           </>
                         )}

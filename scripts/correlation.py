@@ -155,7 +155,7 @@ big weeks and more bad ones. Expected points don't change, and no single player'
 
 def load(engine: Engine) -> pd.DataFrame:
     d = benchmark.blended(engine, benchmark.SEASONS)
-    games = pd.read_sql("select player_id, season, week, team, opponent from player_weeks", engine)
+    games = pd.read_sql("select player_id, season, week, opponent from player_weeks", engine)
     d = d.merge(games, on=benchmark.KEY)
     return d.assign(position=d["position"].astype(object).astype(str))
 

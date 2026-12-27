@@ -61,19 +61,19 @@ season's model is trained only on earlier seasons, and all sources are scored on
 
 | Season | Our model alone | Sleeper | ESPN | **Blend (what the app shows)** |
 |---|---|---|---|---|
-| 2023 | 7.557 | 7.602 | 7.563 | **7.505** |
-| 2024 | 7.517 | 7.502 | 7.447 | **7.421** |
-| 2025 | 7.457 | 7.443 | 7.472 | **7.399** |
-| 2026 to date | 7.451 | 7.380 | 7.420 | **7.343** |
+| 2023 | 7.557 | 7.602 | 7.563 | **7.506** |
+| 2024 | 7.517 | 7.502 | 7.447 | **7.427** |
+| 2025 | 7.457 | 7.443 | 7.472 | **7.388** |
+| 2026 to date | 7.451 | 7.380 | 7.420 | **7.325** |
 
-- **The blend beats both sites in all four seasons, by a small margin** (about 0.5% better
-  than Sleeper and 1.0% better than ESPN over 2025–26). The RMSE gaps are outside the 95%
-  interval. On MAE it clearly beats ESPN, but the gap to Sleeper is within noise.
+- **The blend beats both sites in all four seasons, by a small margin** (about 0.7% better
+  than Sleeper and 1.2% better than ESPN over 2025–26). Those gaps, and the ones on MAE, are
+  outside the 95% interval.
 - **Our model alone doesn't beat them.** It roughly ties the sites, and trails both in 2026.
   The gain comes from averaging three forecasts whose errors differ, and two of those are
-  the sites' own.
+  the sites' own, plus a small correction for wind.
 - **It also picks starters better.** When two startable players at a position are projected
-  within 3 points of each other, the one the app projects higher outscored the other 55.9% of
+  within 3 points of each other, the one the app projects higher outscored the other 56.0% of
   the time, against 55.0% for both sites (2023–26; best in three of the four seasons, with
   ESPN just ahead in 2024).
 - **The percentages come true.** Calls the app gave 70–75% were right 72% of the time, and every
@@ -81,7 +81,7 @@ season's model is trained only on earlier seasons, and all sources are scored on
 
   | We said | 52% | 57% | 62% | 67% | 72% | 77% | 82% | 87% | 93% |
   |---|---|---|---|---|---|---|---|---|---|
-  | It happened | 53% | 57% | 62% | 67% | 72% | 78% | 83% | 87% | 94% |
+  | It happened | 53% | 57% | 62% | 67% | 72% | 77% | 83% | 87% | 94% |
 
 - The features were chosen while looking at these seasons, so none of them is a pure test.
 - Full report: [`reports/benchmark.md`](reports/benchmark.md), from `scripts/benchmark.py`.
@@ -146,6 +146,7 @@ flowchart LR
     SIM --> API
     API --> FE[React frontend]
     MKT[Sleeper + ESPN<br/>projections] -->|ingest/market.py| PG
+    WX[Open-Meteo<br/>wind forecasts] -->|ingest/weather.py| PG
     CRON[Scheduled GitHub Actions job<br/>scripts/refresh.py] -.-> NFL
 ```
 
@@ -251,6 +252,20 @@ perturbation test covers these features ([context.py](src/ffproj/features/contex
   we missed, not insight. The cap helped a little in every season.
 - Averaging works because the errors partly cancel. Our model adds usage trends; the sites
   add news it can't see.
+
+### Wind
+- **All three projections miss some of what wind does to passing.** In 2018–22, quarterbacks
+  scored about 0.18 points under their season average for every mph above 8, receivers and
+  tight ends 0.11–0.12, and kickers 0.06. Running backs and defenses showed nothing clear.
+- **Those sizes, rounded, were then tried on 2023–26**, on top of the blend and using the wind
+  that had been *forecast* the day before (2023: just before kickoff), because the final
+  measurement isn't known in time. In the games it changed, the average miss fell from 5.64 to
+  5.57 points, and it fell in all four seasons. RMSE improved in the last two seasons only.
+- The effect was first noticed in the 2023–26 errors, and the 8 mph start picked there. The sizes
+  come from other seasons, but it isn't a fully blind test.
+- Forecasts come from [Open-Meteo](https://open-meteo.com) for the coming week, open-air
+  stadiums only: whether a retractable roof will be open isn't known in advance
+  ([weather.py](src/ffproj/ingest/weather.py), [wind.py](src/ffproj/models/wind.py)).
 
 ### Draft room
 - **Projected season points come from draft position**, learned from how players drafted

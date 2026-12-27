@@ -13,6 +13,7 @@ class Range(BaseModel):
 
 
 class Projection(BaseModel):
+    wind: int | None = None        # forecast in mph, outdoor games this week only
     player_id: str
     name: str | None
     position: str

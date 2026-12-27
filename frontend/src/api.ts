@@ -14,6 +14,7 @@ export interface Projection {
   week: number
   injury: string | null
   game: 'live' | 'final' | null // once his game has started
+  wind: number | null // forecast in mph; outdoor games in the coming week
   mean: number
   quantiles: Quantiles
 }
