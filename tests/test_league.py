@@ -112,6 +112,7 @@ def test_sleeper_conversion():
     matchups = {14: [{"roster_id": 1, "matchup_id": 1}, {"roster_id": 2, "matchup_id": 1}],
                 15: []}
     lg, unmatched = league_from_sleeper(league, rosters, users, matchups, 14, players)
+    assert not (lg.best_ball or lg.pickups_off or lg.trades_off)
 
     a, b = lg.team("1"), lg.team("2")
     assert (a.name, b.name) == ("Alpha", "bob")  # team name, else display name
@@ -351,3 +352,13 @@ def test_a_sleeper_league_without_playoffs_plays_on():
     assert sleeper_regular_season({"settings": {}}) == 14
     parsed, _ = league_from_sleeper(lg, [], [], {}, 16, PLAYERS.assign(sleeper_id=None))
     assert parsed.playoff_teams == 0 and not parsed.over and parsed.playoff_weeks == []
+
+
+def test_sleeper_league_options():
+    from ffproj.ingest.league import league_from_sleeper
+
+    league = {"name": "BB", "season": "2026", "roster_positions": ["QB"], "settings": {
+        "playoff_week_start": 15, "best_ball": 1, "disable_adds": 1, "disable_trades": 1}}
+    lg, _ = league_from_sleeper(league, [], [], {}, 14, PLAYERS.assign(sleeper_id=None))
+    assert lg.best_ball and lg.pickups_off and not lg.trades_open
+    assert lg.trades_note() == "Trades are turned off in this league."

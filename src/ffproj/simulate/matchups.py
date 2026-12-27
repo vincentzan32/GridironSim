@@ -7,6 +7,7 @@ from ffproj.simulate.engine import (
     DEFAULT_SIMS,
     Book,
     assign_slots,
+    best_ball_points,
     draw_players,
     playoff_odds,
     week_lookup,
@@ -32,13 +33,20 @@ def lineup(league: League, team_id: str, proj: pd.DataFrame) -> tuple[list[tuple
     """([(slot, player id or None)], whether it is the lineup the manager set). Without one
     (or with every slot empty) we assume the best lineup by our projections."""
     team = league.team(team_id)
-    if any(team.starters) and len(team.starters) == len(league.starter_slots):
+    full = len(team.starters) == len(league.starter_slots)
+    if any(team.starters) and full and not league.best_ball:
         return list(zip(league.starter_slots, team.starters, strict=True)), True
     lookup = week_lookup(proj)
-    out = set(team.reserve) | league.unavailable_now
-    best = assign_slots([(lookup[p][-1], lookup[p][0], p) for p in team.player_ids
-                         if p in lookup and p not in out], league.slots)
+    best = assign_slots([(lookup[p][-1], lookup[p][0], p) for p in active(league, team_id)
+                         if p in lookup], league.slots)
     return best, False
+
+
+def active(league: League, team_id: str) -> list[str]:
+    """A team's players who aren't on IR or out."""
+    team = league.team(team_id)
+    out = set(team.reserve) | league.unavailable_now
+    return [p for p in team.player_ids if p not in out]
 
 
 def week_matchups(league: League, book: Book, n_sims: int = DEFAULT_SIMS, seed: int = 0
@@ -52,6 +60,8 @@ def week_matchups(league: League, book: Book, n_sims: int = DEFAULT_SIMS, seed: 
     games = pairings(league, book)
     lineups = {t: lineup(league, t, proj) for g in games for t in g}
     ids = {p for slots, _ in lineups.values() for _, p in slots if p in proj.index}
+    if league.best_ball:
+        ids |= {p for t in lineups for p in active(league, t) if p in proj.index}
     draws = draw_players({week: proj}, ids, [week], n_sims, seed)
     round_weeks = next((r for r in league.bracket_rounds if week in r), [])
 
@@ -71,10 +81,15 @@ def week_matchups(league: League, book: Book, n_sims: int = DEFAULT_SIMS, seed: 
             else:  # empty slot, bye, or ruled out
                 players.append({"slot": slot, "player_id": p, "projected": 0.0, "points": None,
                                 "left": None})
+        projected = carried + sum(p["projected"] for p in players)
+        if league.best_ball:  # anyone on the roster can count, so expect more than that lineup
+            total = carried + best_ball_points(active(league, team_id), week_lookup(proj),
+                                               league.slots, lambda p: draws.get(week, p))
+            projected = float(np.mean(total))
         low, high = np.percentile(total, [10, 90])
         return {"team_id": team_id, "name": league.team(team_id).name, "lineup_set": is_set,
                 "points": carried + sum(p["points"] or 0.0 for p in players),
-                "projected": carried + sum(p["projected"] for p in players),
+                "projected": projected,
                 "low": float(low), "high": float(high), "players": players}, total
 
     out = []

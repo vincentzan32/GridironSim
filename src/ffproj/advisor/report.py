@@ -18,22 +18,28 @@ def advise(ctx: AdvisorContext, include_trades: bool = True) -> dict:
                 "notes": notes}
     if not league.trades_open:
         include_trades = False  # ideas nobody can act on, and the slowest part of the report
-    start_sit = lineup.start_sit(ctx, ev)
-    if ctx.league.current_week in ctx.league.playoff_weeks and start_sit["opponent"] is None:
+    blank = _blank(ctx, row)
+    start_sit = blank["start_sit"] if league.best_ball else lineup.start_sit(ctx, ev)
+    if league.best_ball:
+        notes.append("This is a best ball league: your best lineup counts automatically, so "
+                     "there's nobody to start or sit.")
+    elif ctx.league.current_week in ctx.league.playoff_weeks and start_sit["opponent"] is None:
         notes.append("No title-bracket game this week: "
                      + ("you're out of the running." if not row["champion_prob"]
                         else "you have a bye, or your opponent isn't settled yet."))
+    pickups = not league.pickups_off
     notes.append("Free agents may still be on waivers (claims process on the platform's "
-                 "schedule).")
+                 "schedule)." if pickups else "Your league has pickups turned off.")
     return {
-        **_blank(ctx, row),
+        **blank,
         "start_sit": start_sit,
-        "waivers": waivers.waivers(ctx, ev),
-        "streaming": waivers.streaming(ctx, ev),
+        "waivers": waivers.waivers(ctx, ev) if pickups else [],
+        "streaming": waivers.streaming(ctx, ev) if pickups else [],
         "ir": {"open_slots": ctx.open_ir_slots(), "move_to_ir": ir.move_to_ir(ctx),
-               "stashes": ir.stashes(ctx, ev)},
+               "stashes": ir.stashes(ctx, ev) if pickups else []},
         "trades": {
             "open": league.trades_open, "deadline": league.trade_deadline,
+            "closed_note": league.trades_note(),
             "two_team": trades.two_team(ctx, ev) if include_trades else [],
             "three_way": trades.three_way(ctx, ev) if include_trades else [],
         },
@@ -46,6 +52,7 @@ def _blank(ctx: AdvisorContext, row) -> dict:
     me, league = ctx.me, ctx.league
     return {
         "team": {"team_id": me.team_id, "name": me.name, "owner": me.owner or me.name},
+        "best_ball": league.best_ball,
         "season": ctx.season, "week": ctx.next_week, "weeks": ctx.weeks, "season_over": False,
         "not_started": False,
         "n_sims": ctx.n_sims, "seed": ctx.seed,

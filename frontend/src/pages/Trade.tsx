@@ -59,7 +59,7 @@ export default function Trade() {
         <p key={n} className="card mb-3 px-4 py-2.5 text-sm" role="note"><span className="muted">Note:</span> {n}</p>
       ))}
       {!league.data.trades_open && (
-        <p className="card mb-3 px-4 py-2.5 text-sm" role="note"><span className="muted">Note:</span> your league's trade deadline has passed. You can still see what a trade would have done.</p>
+        <p className="card mb-3 px-4 py-2.5 text-sm" role="note"><span className="muted">Note:</span> your league can't trade right now. You can still see what a trade would have done.</p>
       )}
       <div className="grid gap-5 md:grid-cols-2">
         <TeamPicker label="Team A" color="var(--series-1)" teams={teams} value={ta} exclude={tb}

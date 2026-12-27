@@ -599,6 +599,7 @@ class ThreeWayTrade(BaseModel):
 class TradeAdvice(BaseModel):
     open: bool
     deadline: int | None
+    closed_note: str | None = None  # why trading is closed
     two_team: list[TwoTeamTrade]
     three_way: list[ThreeWayTrade]
 
@@ -619,6 +620,7 @@ class RosterStatus(BaseModel):
 
 class AdvisorReport(BaseModel):
     team: TeamRef
+    best_ball: bool = False  # nobody sets lineups, so there's no start/sit advice
     season: int
     week: int
     weeks: list[int]
