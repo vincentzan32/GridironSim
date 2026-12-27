@@ -4,7 +4,7 @@ import {
   advisorApi, ApiError, type AdvisorPlayer, type AdvisorReport, type ChatTurn, type StashAdvice,
   type StreamAdvice, type ThreeWayTrade, type TwoTeamTrade, type WaiverAdvice,
 } from '../api'
-import { EmptyState, ErrorBox, Icon, Loading, PageTitle, PositionBadge, StatTile } from '../components/ui'
+import { EmptyState, ErrorBox, Icon, InjuryTag, Loading, PageTitle, PositionBadge, StatTile } from '../components/ui'
 import { pct, pts, useAsync } from '../hooks'
 import { platformName, SCORING_LABEL, useLeague } from '../league'
 
@@ -23,19 +23,6 @@ function Delta({ d, unit = 'pp' }: { d: number | null | undefined; unit?: 'pp' |
   return <span className="tabular font-semibold" style={{ color }}>
     {unit === 'pp' ? pp(d) : `${signed(d)} pts`}
   </span>
-}
-
-const OUT = new Set(['Out', 'IR', 'PUP', 'NFI', 'Sus', 'NA', 'DNR', 'COV', 'Doubtful'])
-
-function InjuryTag({ status }: { status: string | null }) {
-  if (!status) return null
-  const out = OUT.has(status)
-  return (
-    <span className="rounded px-1.5 py-px text-[10.5px] font-bold"
-      style={{ background: out ? 'var(--critical-soft)' : 'var(--surface-2)', color: out ? 'var(--critical)' : 'var(--text-secondary)' }}>
-      {status === 'Questionable' ? 'Q' : status}
-    </span>
-  )
 }
 
 function PlayerLine({ p, proj = true }: { p: AdvisorPlayer; proj?: boolean }) {

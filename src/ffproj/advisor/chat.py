@@ -289,7 +289,7 @@ class AdvisorTools:
             if p not in proj.index:
                 return {"week": week, "error": f"{ctx.info(p).name} won't play in week "
                                                f"{week} ({ctx.why_no_projection(p, week)})"}
-        r = sim.start_sit(proj.loc[a], proj.loc[b], n_sims=TOOL_SIMS, seed=0)
+        r = sim.start_sit(proj, a, b, n_sims=TOOL_SIMS, seed=0)
 
         def side(pid, rng):
             return {"player": who(ctx.card(pid, week)),

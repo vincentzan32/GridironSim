@@ -134,6 +134,18 @@ class InjuryReport(Base):
     practice_report: Mapped[int] = mapped_column(Integer)
 
 
+class DepthChart(Base):
+    """A team's depth chart going into a week (ingest.clean.clean_depth_charts)."""
+
+    __tablename__ = "depth_charts"
+
+    player_id: Mapped[str] = mapped_column(String, primary_key=True)
+    season: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    week: Mapped[int] = mapped_column(Integer, primary_key=True)
+    team: Mapped[str] = mapped_column(String(4), primary_key=True)
+    depth: Mapped[int] = mapped_column(Integer)  # 1 = starter
+
+
 class Projection(Base):
     """Model output for one player-week: point estimate plus quantiles (Phase 3+)."""
 
@@ -149,6 +161,7 @@ class Projection(Base):
     position: Mapped[str] = mapped_column(String(4))
     team: Mapped[str | None] = mapped_column(String(4))
     opponent: Mapped[str | None] = mapped_column(String(4))
+    injury: Mapped[str | None] = mapped_column(String(16))  # Sleeper's status, this week only
     model_version: Mapped[str] = mapped_column(String(32))
     scoring: Mapped[str] = mapped_column(String(4), server_default="ppr")  # ppr | half | std
     mean: Mapped[float] = mapped_column(Float)

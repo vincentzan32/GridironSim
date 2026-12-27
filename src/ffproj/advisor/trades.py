@@ -50,7 +50,8 @@ class Values:
                      for t in ctx.league.teams for raw in (False, True)}
 
     def _value(self, team_id: str, roster: list[str], raw: bool) -> float:
-        return self.ev.expected_points(roster, weights=None if raw else self.weights[team_id])
+        return self.ev.expected_points(team_id, roster,
+                                       weights=None if raw else self.weights[team_id])
 
     def gain(self, team_id: str, give: tuple = (), get: tuple = (), drop: tuple = (),
              raw: bool = False) -> float:

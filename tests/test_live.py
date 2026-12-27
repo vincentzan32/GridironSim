@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from ffproj.simulate.engine import playoff_odds
-from ffproj.simulate.live import LOCKED, lock_finished
+from ffproj.simulate.live import LOCKED, lock_started
 from tests.test_advisor import make_book, make_league
 
 A = ["a_qb", "a_rb1", "a_rb2", "a_wr1", "a_wr2", "a_te", "a_wr3"]
@@ -19,7 +19,7 @@ def league():
 
 def test_finished_players_are_locked_at_their_real_points(league):
     book = make_book()
-    out = lock_finished(book, league, {"A", "F"})  # every a_* and free agent has played
+    out = lock_started(book, league, {"A": 0, "F": 0})  # every a_* and free agent has played
     wk = out[3]
     assert wk.loc["a_qb", "mean"] == wk.loc["a_qb", "q0.95"] == 31.5
     assert wk.loc["a_qb", "start_rank"] == LOCKED + 31.5 and wk.loc["a_qb", "final"]
@@ -32,22 +32,44 @@ def test_finished_players_are_locked_at_their_real_points(league):
 
 def test_nothing_is_locked_without_lineups_or_live_points(league):
     book = make_book()
-    assert lock_finished(book, league, set()) is book
-    assert lock_finished({}, league, {"A"}) == {}
+    assert lock_started(book, league, {}) is book
+    assert lock_started(book, league, {"A": 1.0}) is book  # not started
+    assert lock_started({}, league, {"A": 0}) == {}
     # T1's lineup is unknown, so its players keep their projections.
-    assert lock_finished(book, league, {"B"})[3].loc["b_rb3", "mean"] == 4
+    assert lock_started(book, league, {"B": 0})[3].loc["b_rb3", "mean"] == 4
     league.live_points = {}
-    assert lock_finished(book, league, {"A"}) is book
+    assert lock_started(book, league, {"A": 0}) is book
+
+
+def test_a_game_in_progress_adds_the_time_left(league):
+    league.live_points = {"a_qb": 12.0}
+    before = make_book()[3].loc["a_qb"]
+    now = lock_started(make_book(), league, {"A": 0.25})[3].loc["a_qb"]
+    assert now["mean"] == pytest.approx(12 + 0.25 * before["mean"])
+    # A quarter of the time left: half the spread.
+    assert now["q0.90"] - now["mean"] == pytest.approx((before["q0.90"] - before["mean"]) / 2)
+    assert now["left"] == 0.25 and not now["final"]
+
+
+def test_a_defense_does_not_keep_its_opening_shutout_points(league):
+    """It shows 10 points at kickoff, which says nothing about the final score."""
+    book = make_book()
+    book[3].loc["a_te", "position"] = "DEF"
+    before = book[3].loc["a_te", "mean"]
+    league.live_points = {"a_te": 10.0}
+    early = lock_started(book, league, {"A": 0.99})[3].loc["a_te", "mean"]
+    assert early == pytest.approx(0.1 + 0.99 * before)
+    assert lock_started(book, league, {"A": 0})[3].loc["a_te", "mean"] == 10
 
 
 def test_a_locked_bad_game_still_counts(league):
     """The starter who flopped stays in the lineup, even with a better bench player left."""
     league.live_points = {"a_wr3": -2.0}
-    book = lock_finished(make_book(), league, set())
+    book = lock_started(make_book(), league, {})
     before = playoff_odds(league, book, n_sims=2000, seed=0).set_index("team_id")
     for w in book:
         book[w].loc["a_wr3", "team"] = "ZZZ"
-    locked = lock_finished(book, league, {"ZZZ"})
+    locked = lock_started(book, league, {"ZZZ": 0})
     after = playoff_odds(league, locked, n_sims=2000, seed=0).set_index("team_id")
     assert after.loc["T0", "ros_points_mean"] < before.loc["T0", "ros_points_mean"] - 5
 

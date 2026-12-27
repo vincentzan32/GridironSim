@@ -8,6 +8,7 @@ import tests.test_advisor as ta
 from ffproj.api.main import app, get_service
 from ffproj.api.service import Service
 from ffproj.config import get_settings
+from ffproj.ingest import scoreboard
 from tests.test_simulate import _league
 
 
@@ -76,6 +77,14 @@ def test_meta_and_health(client):
     assert client.get("/health").json() == {"status": "ok"}
     m = client.get("/meta").json()
     assert m["next_week"] == 13 and m["model_version"] == "test-model"
+
+
+def test_only_shared_data_is_cached_by_the_cdn(client):
+    for path in ("/meta", "/projections", "/players/search?q=T0"):
+        assert "s-maxage" in client.get(path).headers["cache-control"], path
+    for path in ("/league/playoff-odds?n_sims=500", "/league/matchups", "/health",
+                 "/players/nobody/projection"):  # a league's own data, and errors
+        assert "cache-control" not in client.get(path).headers, path
 
 
 def test_projection_endpoints(client):
@@ -147,6 +156,17 @@ def test_league_odds_and_trade(client):
     bad = client.post("/trade/evaluate", json={
         "team_a": "T0", "team_b": "T3", "a_gives": ["T3-QB"], "b_gives": ["T3-WR"]})
     assert bad.status_code == 400
+
+
+def test_league_matchups(client, monkeypatch):
+    r = client.get("/league/matchups").json()
+    assert r["games"] and not r["live"] and not r["has_live_points"]
+    game = r["games"][0]
+    assert game["a"]["win_prob"] + game["b"]["win_prob"] == pytest.approx(1)
+    player = game["a"]["players"][0]
+    assert player["name"] and player["team"] == "AAA" and player["opponent"] == "BBB"
+    monkeypatch.setattr(scoreboard, "games_left", lambda season, week: {"AAA": 0.5})
+    assert client.get("/league/matchups").json()["live"]
 
 
 def test_league_owners_maps_every_rostered_player(advisor_client):

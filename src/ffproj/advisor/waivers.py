@@ -23,9 +23,10 @@ def drop_options(ctx: AdvisorContext) -> list[dict]:
 
     {"kind": "drop", "player_id"} for each active player, plus {"kind": "open"} if a bench
     spot is free and {"kind": "ir", "player_id"} for an IR-eligible player who could move to
-    an open IR slot (he stays on the team).
+    an open IR slot (he stays on the team). A starter whose game has begun is locked: he
+    can't be dropped until the week is over.
     """
-    roster = ctx.active_roster()
+    roster = [p for p in ctx.active_roster() if p not in ctx.locked]
     opts = [{"kind": "drop", "player_id": p} for p in roster]
     if (ctx.open_roster_spots() or 0) > 0:
         opts.append({"kind": "open", "player_id": None})
@@ -55,7 +56,7 @@ def roster_after(ctx: AdvisorContext, add: str, opt: dict) -> list[str]:
 def screen(ctx: AdvisorContext, ev: Evaluator, positions=None) -> list[dict]:
     """Best room option per free agent by expected lineup points, best first."""
     wts = ev.screen_weights(ctx.team_id)
-    base = ev.expected_points(ctx.me.player_ids, weights=wts)
+    base = ev.expected_points(ctx.team_id, ctx.me.player_ids, weights=wts)
     opts = drop_options(ctx)
     by_pos: dict[str, list[str]] = {}
     for p in ctx.free_agents:
@@ -68,7 +69,8 @@ def screen(ctx: AdvisorContext, ev: Evaluator, positions=None) -> list[dict]:
         for fa in fas:
             best = None
             for opt in opts:
-                gain = ev.expected_points(roster_after(ctx, fa, opt), weights=wts) - base
+                new = roster_after(ctx, fa, opt)
+                gain = ev.expected_points(ctx.team_id, new, weights=wts) - base
                 # Equal lineup value: give up the player with the fewest projected points
                 # (keep the better insurance).
                 key = (round(gain, 6), -_kept_value(ctx, opt), ROOM_PREFERENCE[opt["kind"]])
@@ -146,6 +148,8 @@ def streaming(ctx: AdvisorContext, ev: Evaluator, per_position: int = 3) -> list
             continue
         mine = [p for p in ctx.active_roster() if ctx.info(p).position == pos]
         current = max(mine, key=lambda p: (lk[p][1] if p in lk else -1.0, p), default=None)
+        if current in ctx.locked:
+            continue  # his game has begun: too late to stream this week
         cur_pts = lk[current][1] if current in lk else 0.0
         fas = sorted((p for p in ctx.free_agents if ctx.info(p).position == pos and p in lk),
                      key=lambda p: (-lk[p][1], p))[:per_position]
@@ -174,10 +178,10 @@ def streaming(ctx: AdvisorContext, ev: Evaluator, per_position: int = 3) -> list
 def _cheapest_drop(ctx: AdvisorContext, ev: Evaluator, add: str, same_pos: list[str]) -> dict:
     """Room for a streamer: whatever costs least over the remaining weeks, preferring an open
     spot or IR move, then the player at the same position."""
-    base = ev.expected_points(ctx.me.player_ids)
+    base = ev.expected_points(ctx.team_id, ctx.me.player_ids)
     best = None
     for opt in drop_options(ctx):
-        gain = ev.expected_points(roster_after(ctx, add, opt)) - base
+        gain = ev.expected_points(ctx.team_id, roster_after(ctx, add, opt)) - base
         tie = 0 if opt["kind"] != "drop" else (1 if opt["player_id"] in same_pos else 2)
         key = (-round(gain, 6), tie, _kept_value(ctx, opt), opt["player_id"] or "")
         if best is None or key < best[0]:

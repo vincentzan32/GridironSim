@@ -1,7 +1,8 @@
 """Refresh job: pull the latest nflverse data, optionally retrain, re-project.
 
-Runs on a schedule (.github/workflows/refresh.yml): Tuesday, once the week's games are in, and
-Saturday and Sunday morning, once the final injury reports are out.
+Runs on a schedule (.github/workflows/refresh.yml): Tuesday, once the week's games are in,
+Saturday and Sunday morning, once the final injury reports are out, and before kickoff on
+Thursday, Sunday and Monday.
     python scripts/refresh.py            # ingest current season + projections
     python scripts/refresh.py --retrain  # also rebuild features and refit the model
 """

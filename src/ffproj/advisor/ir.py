@@ -126,13 +126,13 @@ def stashes(ctx: AdvisorContext, ev: Evaluator) -> list[dict]:
     # Screen: when he's activated for the playoffs I need a bench spot, so pair him with
     # the cheapest drop over the playoff weeks.
     roster = list(ctx.me.player_ids)
-    base = sev.expected_points(roster, ctx.playoff_weeks)
+    base = sev.expected_points(ctx.team_id, roster, ctx.playoff_weeks)
     screened = []
     for p, _, source in cands:
         best = None
         for d in ctx.active_roster():
             new = [q for q in roster if q != d] + [p]
-            gain = sev.expected_points(new, ctx.playoff_weeks) - base
+            gain = sev.expected_points(ctx.team_id, new, ctx.playoff_weeks) - base
             key = (round(gain, 6), -ctx.ros_points(d))
             if best is None or key > best[0]:
                 best = (key, gain, d)

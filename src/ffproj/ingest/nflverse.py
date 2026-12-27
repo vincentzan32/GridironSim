@@ -21,6 +21,7 @@ _LOADERS: dict[str, Callable] = {
     "snap_counts": nfl.load_snap_counts,
     "schedules": nfl.load_schedules,
     "injuries": nfl.load_injuries,
+    "depth_charts": nfl.load_depth_charts,
     "ff_opportunity": lambda seasons: nfl.load_ff_opportunity(seasons, stat_type="weekly"),
 }
 

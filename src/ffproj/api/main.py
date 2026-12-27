@@ -3,7 +3,7 @@
 import os
 
 import numpy as np
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from ffproj.advisor import llm
@@ -18,6 +18,7 @@ from ffproj.ingest.league import (
     sleeper_user_leagues,
 )
 from ffproj.simulate import engine as sim
+from ffproj.simulate.matchups import week_matchups
 
 app = FastAPI(title="Fantasy Football Projections", version="1.0")
 app.add_middleware(
@@ -70,12 +71,27 @@ def _league_or_503(svc: Service, key: str | None, request: Request):
         raise HTTPException(status_code=502, detail=f"league fetch failed: {e}") from e
 
 
+def _edge_cached(response: Response) -> None:
+    """Let Vercel's CDN answer for data that only changes when the refresh job runs.
+
+    For 5 minutes it reuses an answer; for the next 3 hours it still replies at once with
+    that answer while fetching a new one behind it, so visitors don't wait for a sleeping
+    server and database to wake up. Browsers always ask the CDN. Errors aren't cached (they
+    don't carry this header), and neither is anything about a league.
+    """
+    response.headers["Cache-Control"] = (
+        "public, max-age=0, s-maxage=300, stale-while-revalidate=10800")
+
+
+EDGE = [Depends(_edge_cached)]
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
 
 
-@router.get("/meta", response_model=schemas.Meta)
+@router.get("/meta", response_model=schemas.Meta, dependencies=EDGE)
 def meta(svc: Service = Depends(get_service)):
     season, weeks, version, updated = svc.projection_status()
     return {"season": season or 0, "next_week": min(weeks) if weeks else 0,
@@ -84,7 +100,7 @@ def meta(svc: Service = Depends(get_service)):
             "default_league": default_league_key(), "scoring_formats": svc.scoring_formats()}
 
 
-@router.get("/players/search", response_model=list[schemas.PlayerHit])
+@router.get("/players/search", response_model=list[schemas.PlayerHit], dependencies=EDGE)
 def search_players(q: str = Query(min_length=2), week: int | None = None,
                    scoring: str | None = SCORING_Q, svc: Service = Depends(get_service)):
     """Search by any part of a name (case/punctuation-insensitive). `week` limits results to
@@ -92,7 +108,7 @@ def search_players(q: str = Query(min_length=2), week: int | None = None,
     return svc.search(q, week=week, scoring=scoring)
 
 
-@router.get("/projections", response_model=list[schemas.Projection])
+@router.get("/projections", response_model=list[schemas.Projection], dependencies=EDGE)
 def projections(week: int | None = None, position: str | None = None,
                 limit: int = Query(100, le=500), scoring: str | None = SCORING_Q,
                 svc: Service = Depends(get_service)):
@@ -106,7 +122,8 @@ def projections(week: int | None = None, position: str | None = None,
     return [svc.to_projection(pid, r, season, w) for pid, r in proj.iterrows()]
 
 
-@router.get("/players/{player_id}/projection", response_model=schemas.PlayerDetail)
+@router.get("/players/{player_id}/projection", response_model=schemas.PlayerDetail,
+            dependencies=EDGE)
 def player_projection(player_id: str, week: int | None = None,
                       scoring: str | None = SCORING_Q, svc: Service = Depends(get_service)):
     try:
@@ -125,7 +142,7 @@ def player_projection(player_id: str, week: int | None = None,
             "recent": svc.recent_games(player_id, scoring=scoring)}
 
 
-@router.get("/players/{player_id}/stats", response_model=schemas.PlayerStats)
+@router.get("/players/{player_id}/stats", response_model=schemas.PlayerStats, dependencies=EDGE)
 def player_stats(player_id: str, season: int | None = Query(None, ge=2018, le=2100),
                  scoring: str | None = SCORING_Q, svc: Service = Depends(get_service)):
     """A player's season totals, and one season's game log with what we, Sleeper and ESPN
@@ -138,7 +155,7 @@ def player_stats(player_id: str, season: int | None = Query(None, ge=2018, le=21
             "games": svc.game_log(player_id, season, scoring)}
 
 
-@router.get("/accuracy", response_model=schemas.Accuracy)
+@router.get("/accuracy", response_model=schemas.Accuracy, dependencies=EDGE)
 def accuracy(season: int | None = Query(None, ge=2018, le=2100),
              scoring: str | None = SCORING_Q, svc: Service = Depends(get_service)):
     """Our projections against Sleeper's and ESPN's, on the same games."""
@@ -148,7 +165,7 @@ def accuracy(season: int | None = Query(None, ge=2018, le=2100),
     return svc.accuracy(season or current, scoring)
 
 
-@router.get("/draft/board", response_model=schemas.DraftBoard)
+@router.get("/draft/board", response_model=schemas.DraftBoard, dependencies=EDGE)
 def draft_board(scoring: str | None = SCORING_Q, svc: Service = Depends(get_service)):
     """Players for next season's draft, with ADP and projected points. The draft room itself
     (computer drafters, advice) runs in the browser."""
@@ -169,7 +186,7 @@ def start_sit(a: str, b: str, week: int | None = None,
     for pid in (a, b):
         if pid not in proj.index:
             raise HTTPException(404, f"player {pid} has no projection for week {w} (bye/out?)")
-    r = sim.start_sit(proj.loc[a], proj.loc[b], n_sims=n_sims, seed=0)
+    r = sim.start_sit(proj, a, b, n_sims=n_sims, seed=0)
     return {"week": w, "a": svc.to_projection(a, proj.loc[a], season, w),
             "b": svc.to_projection(b, proj.loc[b], season, w),
             "p_a": r["p_a"], "p_b": r["p_b"], "a_range": r["a"], "b_range": r["b"],
@@ -239,6 +256,32 @@ def playoff_odds(request: Request, n_sims: int = Query(sim.DEFAULT_SIMS, ge=500,
             "reseed": league.reseed, "current_week": league.current_week,
             "bracket": odds.attrs["bracket"],
             "teams": odds.replace({np.nan: None}).to_dict(orient="records")}
+
+
+@router.get("/league/matchups", response_model=schemas.Matchups)
+def league_matchups(request: Request, league_key: str | None = LEAGUE_Q,
+                    svc: Service = Depends(get_service)):
+    """This week's games: both lineups, points so far, projected finals and win chances."""
+    league, _ = _league_or_503(svc, league_key, request)
+    _, book = svc.league_book(league)
+    week = league.current_week
+    names = svc.players().set_index("gsis_id")
+    proj = book.get(week)
+    games = week_matchups(league, book)
+    for player in (p for g in games for s in ("a", "b") for p in g[s]["players"]):
+        pid = player["player_id"]
+        known = names.loc[pid] if pid in names.index else None
+        row = proj.loc[pid] if pid in proj.index else None
+        player |= {"name": None if known is None else known["name"],
+                   "position": None if known is None else known["position"],
+                   "team": None if row is None else row["team"],
+                   "opponent": None if row is None else row["opponent"],
+                   "injury": None if row is None else row.get("injury") or None}
+    left = svc.games_left(league.season, week)
+    return {"league": league.name, "week": week, "games": games,
+            "playoffs": week > league.regular_season_weeks,
+            "live": any(0 < share < 1 for share in left.values()),
+            "has_live_points": bool(league.live_points)}
 
 
 @router.post("/trade/evaluate", response_model=schemas.TradeResult)

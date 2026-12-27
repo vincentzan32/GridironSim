@@ -140,7 +140,8 @@ def test_production_models_predict_on_real_features(engine, next_week):
     season, week = next_week
     targets = inference_targets(season, week, tables.roster_weeks, tables.games,
                                 tables.players)
-    feats = build_features(targets, tables.history, tables.games, tables.players)
+    feats = build_features(targets, tables.history, tables.games, tables.players,
+                           **tables.context())
     preds = model.predict(feats)
     assert len(preds) == len(feats) and not preds.isna().any().any()
     by_pos = preds.groupby(feats["position"].astype(str))["mean"].mean()

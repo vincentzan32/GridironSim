@@ -10,10 +10,10 @@ from ffproj.features.build import (
     prepare_history,
     training_targets,
 )
-from ffproj.features.context import CONTEXT_FEATURES, EXPECTED
+from ffproj.features.context import CONTEXT_FEATURES, EXPECTED, UNDRAFTED
 from ffproj.features.load import Tables
-from ffproj.ingest.clean import add_expected_points, clean_injuries
-from ffproj.models.predict import add_current_outs
+from ffproj.ingest.clean import add_expected_points, clean_depth_charts, clean_injuries
+from ffproj.models.predict import add_current_outs, injury_tags
 from tests.test_features import synthetic_league
 
 
@@ -39,10 +39,10 @@ def report(pid, week, level, season=2023):
                          "injury_report": [level], "practice_report": [3]})
 
 
-def features(pw, snaps, games, players, rosters, injuries=None):
+def features(pw, snaps, games, players, rosters, injuries=None, charts=None, adp=None):
     h = prepare_history(pw, snaps)
     return build_features(training_targets(h), h, games, players, roster_weeks=rosters,
-                          injuries=injuries)
+                          injuries=injuries, charts=charts, adp=adp)
 
 
 def at(f, pid, week, season=2023):
@@ -126,6 +126,10 @@ def test_sleeper_outs_are_added_to_the_official_report():
     got = t.injuries.set_index("player_id")["injury_report"]
     assert got["AAA-QB"] >= 2 and got["AAA-RB"] == 3 and "AAA-WR" not in got.index
     assert t.injuries.duplicated(["player_id", "season", "week"]).sum() == 0
+    tags = injury_tags(t, pd.DataFrame({
+        "sleeper_id": [sid["AAA-RB"], sid["AAA-WR"], "999999"],
+        "injury_status": [None, "Questionable", "Out"], "gsis_id": None}))
+    assert tags == {"AAA-WR": "Questionable"} and injury_tags(t, None) == {}
     add_current_outs(t, 2023, 5, None)  # Sleeper unreachable: official reports only
     assert len(t.injuries) == 2
 
@@ -156,3 +160,71 @@ def test_clean_injuries_keeps_the_last_report():
     # The 2026 file has no timestamps: the last row listed wins.
     df = clean_injuries(raw.drop(columns="date_modified")).set_index("player_id")
     assert df.loc["a", "injury_report"] == 3
+
+
+# ----------------------------------------------------------------- depth charts and ADP
+def chart(week, **depths):
+    return pd.DataFrame([{"player_id": p.replace("_", "-"), "season": 2023, "week": week,
+                          "team": "AAA", "depth": d} for p, d in depths.items()])
+
+
+def test_depth_chart_names_the_starter_and_skips_whoever_is_out():
+    pw, snaps, games, players, rosters = league()
+    charts = pd.concat([chart(w, AAA_WR=1, AAA_WR2=2) for w in (5, 6)])
+    f = features(pw, snaps, games, players, rosters, report("AAA-WR", 6, 3), charts)
+    # Listed first, whatever the usage says (WR2 has far more expected points).
+    assert at(f, "AAA-WR", 5)["chart_rank"] == 1 and at(f, "AAA-WR2", 5)["chart_rank"] == 2
+    # Week 6: the starter is ruled out, so the backup is first in line, still listed second.
+    assert at(f, "AAA-WR2", 6)["chart_rank"] == 1 and at(f, "AAA-WR2", 6)["chart_depth"] == 2
+    assert np.isnan(at(f, "AAA-WR", 6)["chart_rank"])
+    assert np.isnan(at(f, "AAA-WR", 4)["chart_depth"])  # no chart that week
+
+
+def test_depth_chart_decides_the_starting_qb():
+    pw, snaps, games, players, rosters = league()
+    qb2 = pw[(pw.player_id == "AAA-QB") & (pw.week < 5)].assign(player_id="AAA-QB2", attempts=1.0)
+    row = pw[(pw.player_id == "AAA-QB") & (pw.week == 5)].assign(player_id="AAA-QB2")
+    pw = pd.concat([pw, qb2, row], ignore_index=True)
+    rosters = pw[["player_id", "season", "week", "team", "position"]].assign(status="ACT")
+    before = features(pw, snaps, games, players, rosters)
+    assert at(before, "AAA-QB", 5)["is_qb1"] == 1  # by recent attempts
+    after = features(pw, snaps, games, players, rosters, charts=chart(5, AAA_QB=2, AAA_QB2=1))
+    assert at(after, "AAA-QB2", 5)["is_qb1"] == 1 and at(after, "AAA-QB", 5)["is_qb1"] == 0
+
+
+def test_draft_position_is_missing_only_for_seasons_without_drafts():
+    pw, snaps, games, players, rosters = league()
+    adp = pd.DataFrame({"player_id": ["AAA-WR"], "season": [2023], "adp": [12.5]})
+    f = features(pw, snaps, games, players, rosters, adp=adp)
+    assert at(f, "AAA-WR", 3)["adp"] == 12.5 and at(f, "AAA-RB", 3)["adp"] == UNDRAFTED
+    assert f.loc[f["season"] != 2023, "adp"].isna().all()
+
+
+def test_weekly_depth_charts_through_2024():
+    raw = pd.DataFrame({
+        "gsis_id": ["q", "w", "w", "g", "s", None], "club_code": ["LAR"] * 6, "week": [3.0] * 6,
+        "game_type": ["REG"] * 6, "formation": ["Offense"] * 4 + ["Special Teams", "Offense"],
+        "position": ["QB", "WR", "WR", "G", "WR", "TE"],
+        "depth_team": ["1", "2", "1", "1", "1", "1"]})
+    d = clean_depth_charts(raw, pd.DataFrame(), 2024)
+    assert d.to_dict("records") == [
+        {"player_id": "q", "season": 2024, "week": 3, "team": "LA", "depth": 1},
+        {"player_id": "w", "season": 2024, "week": 3, "team": "LA", "depth": 1}]
+    assert clean_depth_charts(pd.DataFrame(), pd.DataFrame(), 2024).empty
+
+
+def test_dated_depth_charts_never_see_game_day():
+    games = pd.DataFrame({"season": 2026, "week": [1, 2, 3], "game_type": "REG",
+                          "game_date": ["2026-09-13", "2026-09-20", "2026-09-27"],
+                          "home_team": ["JAX", "KC", "JAX"], "away_team": ["KC", "JAX", "KC"]})
+
+    def snap(day, first, second):
+        return [dict(dt=f"{day}T09:00:00Z", team="JAC", gsis_id=p, pos_abb="WR", pos_rank=r)
+                for p, r in ((first, 1), (second, 4))]
+
+    raw = pd.DataFrame(snap("2026-09-12", "a", "b") + snap("2026-09-13", "b", "a")
+                       + snap("2026-09-21", "c", "a"))
+    d = clean_depth_charts(raw, games, 2026).set_index(["week", "player_id"])["depth"]
+    assert d[1].to_dict() == {"a": 1, "b": 2}  # not the chart posted on game day
+    assert d[2].to_dict() == {"b": 1, "a": 2}
+    assert d[3].to_dict() == {"c": 1, "a": 2}

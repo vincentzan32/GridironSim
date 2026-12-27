@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 import pandas as pd
 
 from ffproj.ingest.sleeper_players import ir_eligible
+from ffproj.simulate.engine import locked_starters
 from ffproj.simulate.league import League
 
 # Sleeper injury statuses that keep a player out of this week's game.
@@ -54,6 +55,7 @@ class AdvisorContext:
     season: int = 0
     n_sims: int = 20000
     seed: int = 0
+    locked: dict[str, str] = field(default_factory=dict)  # this week's started players
     _memo: dict = field(default_factory=dict, repr=False, compare=False)
 
     @property
@@ -107,10 +109,12 @@ class AdvisorContext:
         return "no projection"
 
     def ros_points(self, pid: str) -> float:
-        """Sum of his projected means over the remaining weeks (zero for missing weeks)."""
+        """Sum of his projected means over the remaining weeks (zero for missing weeks, and
+        for this week once his game has begun: those points can't move to another team)."""
         key = ("ros", pid)
         if key not in self._memo:
-            self._memo[key] = sum(self.mean(pid, w) or 0.0 for w in self.weeks)
+            self._memo[key] = sum(self.mean(pid, w) or 0.0 for w in self.weeks
+                                  if not (w == self.next_week and pid in self.locked))
         return self._memo[key]
 
     def rostered(self) -> set[str]:
@@ -136,10 +140,13 @@ class AdvisorContext:
 def mask_book(book: dict[int, pd.DataFrame], first_week: int, out_now: set[str],
               out_all: set[str]) -> dict[int, pd.DataFrame]:
     """Projections with unavailable players removed: `out_now` from `first_week` only,
-    `out_all` from every week. A removed player scores zero and is never started."""
+    `out_all` from every week. A removed player scores zero and is never started. One who
+    got hurt in this week's game keeps what he scored in it."""
     out = {}
     for w, df in book.items():
         gone = out_all | (out_now if w == first_week else set())
+        if w == first_week and "left" in df:
+            gone = gone - set(df.index[df["left"] < 1])
         out[w] = df[~df.index.isin(gone)] if gone else df
     return out
 
@@ -201,8 +208,7 @@ def build_context(league: League, team_id: str, book: dict[int, pd.DataFrame],
     return AdvisorContext(league=league, team_id=team_id, book=masked, players=info,
                           free_agents=free_agents, injured_free_agents=injured_fa,
                           form=_form_map(form, season), raw_book=book, season=season,
-                          n_sims=n_sims,
-                          seed=seed)
+                          n_sims=n_sims, seed=seed, locked=locked_starters(league, masked))
 
 
 def _injuries_by_gsis(players: pd.DataFrame, directory: pd.DataFrame | None) -> dict:

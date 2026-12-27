@@ -1,39 +1,53 @@
-"""Mid-week updates: once a game is over, its players' points are facts, not projections."""
+"""During the week: points already scored are facts, only the rest is a projection."""
 
+import numpy as np
 import pandas as pd
 
 from ffproj.simulate.engine import QCOLS, Book
 from ffproj.simulate.league import League
 
-LOCKED = 1000.0  # added to a locked starter's start_rank: he can't leave the lineup
+LOCKED = 1000.0  # added to a started player's start_rank: he can't leave the lineup
 
 
-def lock_finished(book: Book, league: League, finished: set[str]) -> Book:
-    """The book with this week's finished games locked in.
+def lock_started(book: Book, league: League, left: dict[str, float]) -> Book:
+    """The book with this week's games counted as far as they've been played.
 
-    `finished` holds the NFL teams whose game this week is over. Their players:
-    * started by a fantasy team: a certain outcome, the points he scored, and `start_rank`
-      keeps him in the lineup however few they were;
-    * on a bench, or a free agent: dropped for this week (nobody can start him any more).
-      Picking him because he scored well would be hindsight.
+    `left` maps NFL teams to the share of their game still to play (1 = not started, 0 = over;
+    a team that isn't in it hasn't started). Players whose game has started:
+    * in a fantasy lineup: the points they have, plus their projection for the time left. Their
+      range narrows with the square root of that time, as the spread of a running total does,
+      and closes completely at the final whistle. `start_rank` keeps them in the lineup. (A
+      defense opens with its shutout points and loses them, so its points so far are weighed
+      by the time played instead of added up);
+    * on a bench, or a free agent: dropped for this week (nobody can start them any more).
+      Picking one because he scored well would be hindsight.
 
     Needs the platform's lineups and live points (Sleeper). Teams whose lineup we don't know
     keep their projections. The input book isn't changed.
     """
     week = league.current_week
     proj = book.get(week)
-    if not finished or proj is None or proj.empty or not league.live_points:
+    started_teams = {t for t, share in left.items() if share < 1}
+    if not started_teams or proj is None or proj.empty or not league.live_points:
         return book
     unknown = {p for t in league.teams if not t.starters for p in t.player_ids}
-    started = {p for t in league.teams for p in t.starters if p}
-    done = proj["team"].isin(finished) & ~proj.index.isin(unknown)
-    keep = proj[~done | proj.index.isin(started)].copy()
-    keep["start_rank"] = keep["mean"].astype(float)
-    locked = keep.index[done.reindex(keep.index)]
+    lineups = {p for t in league.teams for p in t.starters if p}
+    begun = proj["team"].isin(started_teams) & ~proj.index.isin(unknown)
+    keep = proj[~begun | proj.index.isin(lineups)].copy()
+    cols = ["mean", *QCOLS]
+    keep[cols] = keep[cols].astype(float)
+    keep["start_rank"] = keep["mean"]
+    locked = keep.index[begun.reindex(keep.index)]
     points = pd.Series({p: league.live_points.get(p, 0.0) for p in locked}, dtype=float)
-    for c in ["mean", *QCOLS]:
-        keep[c] = keep[c].astype(float)
-        keep.loc[locked, c] = points
-    keep.loc[locked, "start_rank"] = LOCKED + points
-    keep["final"] = keep.index.isin(locked)
+    share = keep.loc[locked, "team"].map(left).astype(float)
+    before = keep.loc[locked, "mean"]
+    defense = keep.loc[locked, "position"].astype(str) == "DEF"
+    now = points.where(~defense, (1 - share) * points) + share * before
+    for c in QCOLS:
+        keep.loc[locked, c] = now + np.sqrt(share) * (keep.loc[locked, c] - before)
+    keep.loc[locked, "mean"] = now
+    keep.loc[locked, "start_rank"] = LOCKED + now
+    keep["left"] = 1.0
+    keep.loc[locked, "left"] = share
+    keep["final"] = keep["left"] == 0
     return {**book, week: keep}
