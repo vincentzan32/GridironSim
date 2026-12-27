@@ -4,7 +4,7 @@ import { api, type PlayerHit, type Projection, type StartOptions } from '../api'
 import calibration from '../calibration.json'
 import { RangeAxis, RangeBar, RangeKey, WinSplit } from '../components/charts'
 import { EmptyState, ErrorBox, GameTag, Icon, InjuryTag, Loading, PageTitle, PlayerSearch, PositionBadge, WindTag } from '../components/ui'
-import { pct, pts, useAsync, useWidth } from '../hooks'
+import { pct, pts, useAsync, useWidth, versus } from '../hooks'
 import { useLeague } from '../league'
 
 const BAR_W = 380
@@ -185,7 +185,7 @@ function Options({ o, loading }: { o: StartOptions; loading: boolean }) {
                 <span className="faint tabular w-4 text-sm font-semibold">{i + 1}</span>
                 <PositionBadge pos={p.position} />
                 <span className="font-semibold">{p.name}</span>
-                <span className="faint text-xs font-medium">{p.team} vs {p.opponent}</span>
+                <span className="faint text-xs font-medium">{p.team} {versus(p)}</span>
                 <InjuryTag status={p.injury} />
                 <GameTag game={p.game} />
         <WindTag mph={p.wind} />
@@ -251,7 +251,7 @@ function PlayerCard({ p, prob, color, winner }: { p: Projection; prob: number; c
       <div className="flex items-center gap-2.5">
         <PositionBadge pos={p.position} />
         <span className="font-semibold">{p.name}</span>
-        <span className="faint text-xs font-medium">{p.team} vs {p.opponent}</span>
+        <span className="faint text-xs font-medium">{p.team} {versus(p)}</span>
         <InjuryTag status={p.injury} />
         <GameTag game={p.game} />
         <WindTag mph={p.wind} />

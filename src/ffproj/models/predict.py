@@ -8,6 +8,8 @@ Projections are stored per format.
 
 import json
 import logging
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 from sqlalchemy import Engine, text
@@ -72,6 +74,17 @@ def next_week(games: pd.DataFrame) -> tuple[int, int]:
         return int(last["season"].max()), int(last["week"].max())
     first = unplayed.sort_values(["season", "week"]).iloc[0]
     return int(first["season"]), int(first["week"])
+
+
+def started_teams(games: pd.DataFrame, season: int, week: int,
+                  now: datetime | None = None) -> frozenset[str]:
+    """NFL teams whose game in `week` has kicked off (game times are US Eastern)."""
+    now = (now or datetime.now(UTC)).astimezone(ZoneInfo("America/New_York"))
+    g = games[(games["season"] == season) & (games["week"] == week)
+              & (games["game_type"] == "REG") & games["game_date"].notna()]
+    kickoff = pd.to_datetime(g["game_date"].astype(str) + " " + g["gametime"].fillna("13:00"))
+    g = g[g["home_score"].notna() | (kickoff <= now.replace(tzinfo=None))]
+    return frozenset(g["home_team"]) | frozenset(g["away_team"])
 
 
 def add_current_outs(tables: Tables, season: int, week: int,
@@ -184,11 +197,21 @@ def project_weeks(tables: Tables, season: int, weeks: list[int], model: Producti
 
 
 def save_projections(engine: Engine, book: dict[int, pd.DataFrame], season: int,
-                     version: str, scoring: str = DEFAULT_FORMAT) -> int:
+                     version: str, scoring: str = DEFAULT_FORMAT,
+                     started: frozenset[str] = frozenset()) -> int:
     """Store a projection book in one scoring format. Replaces any older model's rows for the
-    same weeks and format."""
+    same weeks and format, except in the book's first week for teams that have `started`
+    their game: what we said before kickoff is the record. (Rewriting it would also drop
+    everyone who got hurt in the game, and flatter our accuracy.)"""
+    with engine.connect() as conn:
+        frozen = {t for t, in conn.execute(text(
+            "select distinct team from projections where season = :s and week = :w "
+            "and scoring = :f and team = any(:t)"),
+            {"s": season, "w": min(book, default=0), "f": scoring, "t": list(started)})}
     frames = []
     for week, proj in book.items():
+        if week == min(book) and frozen:
+            proj = proj[~proj["team"].isin(frozen)]
         if proj.empty:
             continue
         qcols = [c for c in proj.columns if c.startswith("q")]
@@ -207,8 +230,9 @@ def save_projections(engine: Engine, book: dict[int, pd.DataFrame], season: int,
     rows = pd.concat(frames, ignore_index=True)
     with engine.begin() as conn:
         conn.execute(text("delete from projections where season = :s and week = any(:w) "
-                          "and scoring = :f"),
-                     {"s": season, "w": [int(w) for w in book], "f": scoring})
+                          "and scoring = :f and not (week = :first and team = any(:t))"),
+                     {"s": season, "w": [int(w) for w in book], "f": scoring,
+                      "first": int(min(book)), "t": list(frozen)})
     return upsert_df(engine, Projection.__table__, rows,
                      ["player_id", "season", "week", "scoring", "model_version"])
 
@@ -226,11 +250,12 @@ def run(engine: Engine, season: int | None = None, weeks: list[int] | None = Non
         directory = _sleeper_directory()
         add_current_outs(tables, season, first, directory)
         injuries = injury_tags(tables, directory)
+    started = started_teams(tables.games, season, weeks[0])
     books = {}
     for fmt in formats or available_formats():
         model, version = load_production_model(fmt)
         books[fmt] = project_weeks(tables, season, weeks, model, fmt)
         this_week = books[fmt][weeks[0]]  # nobody knows who will be hurt in later weeks
         this_week["injury"] = [injuries.get(p) for p in this_week.index]
-        save_projections(engine, books[fmt], season, version, fmt)
+        save_projections(engine, books[fmt], season, version, fmt, started)
     return books

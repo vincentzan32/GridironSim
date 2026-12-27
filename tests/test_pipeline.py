@@ -318,7 +318,7 @@ def test_correlation_report_scores_the_simulated_ranges(trained, capsys, monkeyp
 def test_refresh_runs_every_step_and_survives_a_failing_one(trained, caplog):
     ran = []
 
-    def sync(engine, season, week, directory):
+    def sync(engine, season, week, directory, started):
         ran.append(("market", season, week))
         raise RuntimeError("Sleeper is down")
 

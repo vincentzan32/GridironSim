@@ -69,3 +69,6 @@ export function useWidth(): [(el: HTMLElement | null) => void, number] {
 
 export const pct = (p: number, digits = 0) => `${(p * 100).toFixed(digits)}%`
 export const pts = (x: number) => x.toFixed(1)
+/** "vs DET" at home, "@ DET" away. */
+export const versus = (g: { opponent: string | null; away?: boolean | null }) =>
+  `${g.away ? '@' : 'vs'} ${g.opponent ?? '?'}`

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type MatchupPlayer, type MatchupSide } from '../api'
 import { EmptyState, ErrorBox, Icon, InjuryTag, Loading, NotStarted, PageTitle, PositionBadge, SeasonOver } from '../components/ui'
-import { pct, pts, useAsync } from '../hooks'
+import { pct, pts, useAsync, versus } from '../hooks'
 import { useOwners } from '../owners'
 
 const REFRESH_MS = 60_000
@@ -136,7 +136,7 @@ function status(p: MatchupPlayer): string {
   if (p.left == null) return p.player_id ? 'Not playing' : ''
   if (p.left === 0) return `${p.team} · final`
   if (p.left < 1) return `${p.team} · ${Math.max(1, Math.round(p.left * 60))} min left`
-  return p.opponent ? `${p.team} vs ${p.opponent}` : p.team ?? ''
+  return p.opponent ? `${p.team} ${versus(p)}` : p.team ?? ''
 }
 
 function Starter({ p, right }: { p?: MatchupPlayer; right?: boolean }) {

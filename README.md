@@ -306,6 +306,10 @@ perturbation test covers these features ([context.py](src/ffproj/features/contex
   QB with two of his receivers, the simulated 80% range used to hold 67% of results; now it
   holds 77% ([`reports/correlation.md`](reports/correlation.md)). A player's own weeks showed
   no correlation, so they stay independent.
+- **Projections are frozen at kickoff.** Refreshes run several times a week, some with games
+  already played. A player hurt on Thursday is "Out" by Friday, and rewriting his projection
+  would erase it from the record and flatter our accuracy numbers. So once a team kicks off,
+  its players' projections (ours, Sleeper's and ESPN's) are never touched again.
 - **Live games:** ESPN's public scoreboard gives the time left in each NFL game. A started
   player counts for his points so far plus his projection for the time left, and his range
   narrows as the clock runs ([live.py](src/ffproj/simulate/live.py)). Checked on play-by-play:
@@ -570,7 +574,11 @@ team, each judged by re-simulating the season, with a chat panel that explains t
 
 ![Draft room](docs/screenshots/draft.png)
 
-**Matchups:** live points and win chances for this week's games.
+**Auction drafts:** what each player is worth in your league, updated as the money runs down.
+
+![Auction room](docs/screenshots/auction.png)
+
+**Matchups:** live points and win chances for this week's games, and which players swing them.
 
 ![Matchups](docs/screenshots/matchups.png)
 
