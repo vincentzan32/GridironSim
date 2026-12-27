@@ -297,6 +297,11 @@ class Service:
         df = df.astype(object)
         return df.where(df.notna(), None).to_dict(orient="records")
 
+    def latest_played(self) -> int | None:
+        """The last season with results. In August that isn't the season we project."""
+        with self.engine.connect() as conn:
+            return conn.execute(text("select max(season) from player_weeks")).scalar()
+
     def accuracy(self, season: int, scoring: str | None = None) -> dict:
         """How our projections, Sleeper's and ESPN's did against real results this season.
         Cached until new games come in (a dozen numbers from thousands of rows)."""
@@ -381,7 +386,8 @@ class Service:
         platform, _, league_id = (league.key or default_league_key() or "").partition(":")
         results = league.results
         if platform == "sleeper" and done:
-            results = fetch_sleeper_results(league_id, done, self.players())
+            results = fetch_sleeper_results(league.platform_id or league_id, done,
+                                            self.players())
         with self.engine.connect() as conn:
             proj = pd.read_sql(text(PAST_PROJECTIONS), conn, params={
                 "s": league.season, "f": fmt, "off": _catch_off(fmt)})

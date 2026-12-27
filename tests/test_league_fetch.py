@@ -89,8 +89,7 @@ def test_fetch_league_caches_by_key(sleeper, monkeypatch):
     assert lg.is_cached("sleeper:5", 2026) and not lg.is_cached("sleeper:5", 2025)
     assert not lg.is_cached("nonsense", 2026)
 
-    import nflreadpy
-    monkeypatch.setattr(nflreadpy, "get_current_season", lambda: 2026)
+    monkeypatch.setattr("ffproj.ingest.nflverse.upcoming_season", lambda: 2026)
     assert lg.fetch_league(PLAYERS, key="sleeper:5")[0] is a  # the season is worked out
     monkeypatch.setattr(lg, "CACHE_SIZE", 1)
     sleeper["pages"]["/league/6"] = sleeper["pages"]["/league/5"]
@@ -139,3 +138,48 @@ def test_finished_weeks_are_fetched_for_the_season_review(sleeper):
     assert [(w.week, w.team_id, w.opponent, w.points) for w in weeks] == [
         (1, "1", "2", 50.0), (1, "2", "1", 40.0), (2, "1", "2", 50.0), (2, "2", "1", 40.0)]
     assert weeks[1].players == {"g2": 9.0}
+
+
+def _renewal(sleeper, status, now="2027"):
+    sleeper["pages"]["/state/nfl"] = {"season": now, "week": 3, "league_season": now}
+    sleeper["pages"]["/league/5"]["league_id"] = "5"
+    new = {**sleeper["pages"]["/league/5"], "league_id": "50", "season": "2027",
+           "previous_league_id": "5", "status": status, "name": "L again"}
+    sleeper["pages"] |= {"/league/50": new, "/league/50/users": [],
+                         "/league/50/rosters": sleeper["pages"]["/league/5/rosters"],
+                         "/user/u1/leagues/nfl/2027": [{"league_id": "9"}, new]}
+
+
+def test_a_renewed_sleeper_league_is_followed_once_it_has_drafted(sleeper):
+    _renewal(sleeper, "pre_draft")
+    league = lg.fetch_league(PLAYERS, season=2027, key="sleeper:5")[0]
+    assert league.season == 2026 and league.over and league.platform_id == "5"
+
+    lg._cache.clear()
+    _renewal(sleeper, "in_season")
+    league = lg.fetch_league(PLAYERS, season=2027, key="sleeper:5")[0]
+    assert (league.name, league.season, league.current_week) == ("L again", 2027, 3)
+    assert league.key == "sleeper:5" and league.platform_id == "50"  # old links keep working
+
+    # Two years on, and the 2028 league hasn't drafted: stay with 2027's.
+    lg._cache.clear()
+    _renewal(sleeper, "complete", now="2028")
+    sleeper["pages"]["/user/u1/leagues/nfl/2028"] = [
+        {"league_id": "500", "previous_league_id": "50", "status": "pre_draft"}]
+    assert lg.fetch_league(PLAYERS, season=2028, key="sleeper:5")[0].platform_id == "50"
+
+
+def test_an_espn_league_not_renewed_yet_shows_last_season(monkeypatch):
+    asked = []
+
+    def fetch(league_id, players, season, **cookies):
+        asked.append(season)
+        if season == 2027 or league_id == "404":
+            raise lg.LeagueNotFound(f"no {league_id} for {season}")
+        return type("L", (), {"season": season})(), []
+    monkeypatch.setattr(lg, "fetch_espn", fetch)
+    monkeypatch.setattr(lg, "_cache", type(lg._cache)())
+    assert lg.fetch_league(PLAYERS, season=2027, key="espn:7")[0].season == 2026
+    assert asked == [2027, 2026]
+    with pytest.raises(lg.LeagueNotFound, match="2027"):
+        lg.fetch_league(PLAYERS, season=2027, key="espn:404")

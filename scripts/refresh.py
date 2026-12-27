@@ -22,6 +22,7 @@ from ffproj.db.models import BacktestProjection
 from ffproj.db.session import get_engine
 from ffproj.db.upsert import upsert_df
 from ffproj.ingest.market import sync_market
+from ffproj.ingest.nflverse import is_published, upcoming_season
 from ffproj.ingest.sleeper_players import load_directory
 from ffproj.models.draft import build_board
 from ffproj.models.predict import next_week
@@ -81,7 +82,10 @@ def main() -> None:
     parser.add_argument("--retrain", action="store_true")
     args = parser.parse_args()
 
-    season = nfl.get_current_season()
+    season = upcoming_season()
+    # In August nflverse may have no rosters yet. Once the season is on, that's an error instead.
+    if season > nfl.get_current_season() and not is_published(season):
+        season -= 1
     # Only the in-progress season changes week to week; history stays cached.
     seasons = [] if needs_backfill(get_engine()) else ["--seasons", str(season)]
     subprocess.run([sys.executable, str(SCRIPTS / "ingest.py"), *seasons, "--refresh-current"],
@@ -95,8 +99,8 @@ def main() -> None:
     for fmt, book in books.items():
         print(f"projections written ({fmt}):", {w: len(b) for w, b in book.items()})
     optional("backtest projections", store_backtest, engine)
-    # nflverse's season turns over in September, so "next" is always the draft to prepare for.
-    optional("draft board", build_board, engine, season + 1)
+    # nflreadpy's season turns over on opening day, so "next" is always the draft to prepare for.
+    optional("draft board", build_board, engine, nfl.get_current_season() + 1)
 
 
 if __name__ == "__main__":

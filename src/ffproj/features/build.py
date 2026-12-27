@@ -137,16 +137,32 @@ def _game_context(targets: pd.DataFrame, games: pd.DataFrame) -> pd.DataFrame:
                             "roof"])
 
 
+PRIOR_GAMES, PRIOR_KEPT = 2, 0.6
+
+
 def _team_implied_history(games: pd.DataFrame) -> pd.DataFrame:
-    """Each team's average Vegas implied total over its games so far that season (only
-    games that have lines), one row per team-game."""
+    """What Vegas thinks of each team's offense: its average implied total over its games so
+    far that season (only games that have lines), one row per team-game.
+
+    Last season counts as PRIOR_GAMES more games, pulled 40% of the way to the league average
+    (about how much of a team's edge is gone a year later). A week 0 row holds just that, for
+    when a season has no lines yet. Tested on 2019-2026: this predicts a team's later lines
+    better than its average alone through week 8 or so, and as well after that.
+    """
     g = games.dropna(subset=["spread_line", "total_line"])
     sides = [pd.DataFrame({"season": g["season"], "week": g["week"], "team": g[team],
                            "implied": g["total_line"] / 2 + sign * g["spread_line"] / 2})
              for team, sign in (("home_team", 1), ("away_team", -1))]
     t = pd.concat(sides).sort_values(["season", "team", "week"])
-    t["avg_implied"] = t.groupby(["season", "team"])["implied"].transform(
-        lambda x: x.expanding().mean())
+    last = t.groupby(["season", "team"])["implied"].mean()
+    league = last.groupby("season").transform("mean")
+    prior = (league + PRIOR_KEPT * (last - league)).rename("prior").reset_index()
+    prior["season"] += 1
+    t = t.merge(prior, on=["season", "team"], how="left")
+    by_team = t.groupby(["season", "team"])["implied"]
+    n, total = by_team.cumcount() + 1, by_team.cumsum()
+    t["avg_implied"] = ((total + PRIOR_GAMES * t["prior"]) / (n + PRIOR_GAMES)).fillna(total / n)
+    t = pd.concat([t, prior.assign(week=0, avg_implied=prior["prior"])], ignore_index=True)
     t["week"] = t["week"].astype("int64")
     return t[["season", "team", "week", "avg_implied"]].sort_values("week")
 
@@ -157,9 +173,9 @@ def _fill_missing_lines(df: pd.DataFrame, games: pd.DataFrame) -> pd.DataFrame:
     Sportsbooks post lines about a week ahead, so rest-of-season projections (weeks 2+ out)
     had no spread or total. The model was trained on games that all had lines, so it read
     "missing" as a bad sign and projected those weeks about 25% lower across the board.
-    A missing line becomes each team's average implied total from its earlier games that
-    season (an offense's usual scoring expectation), combined into a total and spread the
-    same way real lines are. Only earlier weeks are used, so nothing leaks.
+    A missing line becomes each team's usual implied total (_team_implied_history), combined
+    into a total and spread the same way real lines are. Only earlier weeks are used, so
+    nothing leaks.
     """
     missing = df["total_line"].isna() | df["team_spread"].isna()
     if not missing.any():
