@@ -4,7 +4,7 @@ import { api } from '../api'
 import { RangeAxis, RangeBar, RangeKey } from '../components/charts'
 import { OwnerFilterSelect, OwnerTag } from '../components/owners'
 import { ErrorBox, GameTag, InjuryTag, Loading, PageTitle, PositionBadge, Segmented, WindTag } from '../components/ui'
-import { pts, useAsync, useCanHover, useMediaQuery, usePhone } from '../hooks'
+import { pts, useAsync, useCanHover, useMediaQuery, usePhone, versus } from '../hooks'
 import { scoringAdj, useLeague } from '../league'
 import { matchesOwner, useOwners, type OwnerFilter } from '../owners'
 
@@ -96,7 +96,7 @@ export default function Rankings() {
                           <span className="min-w-0">
                             <Link to={`/player/${r.player_id}`} className="font-semibold hover:text-[var(--accent)]">{r.name}</Link> <InjuryTag status={r.injury} /> <GameTag game={r.game} /> <WindTag mph={r.wind} />
                             <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-                              <span className="faint text-xs font-medium">{r.team}{r.opponent ? ` vs ${r.opponent}` : ''}</span>
+                              <span className="faint text-xs font-medium">{r.team}{r.opponent ? ` ${versus(r)}` : ''}</span>
                               {owners && <OwnerTag owners={owners} playerId={r.player_id} />}
                             </span>
                           </span>
@@ -109,7 +109,7 @@ export default function Rankings() {
                       </span>
                     </td>
                     {owners && !phone && <td className="px-2 py-2"><OwnerTag owners={owners} playerId={r.player_id} /></td>}
-                    {!phone && <td className="muted px-2 py-2 text-xs font-medium whitespace-nowrap">{r.opponent ? `vs ${r.opponent}` : '–'}</td>}
+                    {!phone && <td className="muted px-2 py-2 text-xs font-medium whitespace-nowrap">{r.opponent ? versus(r) : '–'}</td>}
                     <td className="tabular py-2 pr-4 pl-2 text-right text-[15px] font-bold sm:pr-2">
                       {pts(r.mean)}
                       {phone && (

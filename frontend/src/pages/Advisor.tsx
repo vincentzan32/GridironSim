@@ -5,7 +5,7 @@ import {
   type StreamAdvice, type ThreeWayTrade, type TwoTeamTrade, type WaiverAdvice,
 } from '../api'
 import { EmptyState, ErrorBox, Icon, InjuryTag, Loading, NotStarted, PageTitle, PositionBadge, SeasonOver, StatTile } from '../components/ui'
-import { pct, pts, useAsync } from '../hooks'
+import { pct, pts, useAsync, versus } from '../hooks'
 import { platformName, scoringAdj, useLeague } from '../league'
 
 // ---------------------------------------------------------------- formatting
@@ -33,7 +33,7 @@ function PlayerLine({ p, proj = true }: { p: AdvisorPlayer; proj?: boolean }) {
         <span className="font-semibold">{p.name}</span>
       </span>
       <span className="faint text-xs font-medium">
-        {p.team}{p.opponent ? ` vs ${p.opponent}` : ''}
+        {p.team}{p.opponent ? ` ${versus(p)}` : ''}
       </span>
       <InjuryTag status={p.injury_status} />
       {proj && p.proj != null && <span className="tabular muted text-xs">{pts(p.proj)} proj</span>}

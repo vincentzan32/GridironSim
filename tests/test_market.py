@@ -132,6 +132,30 @@ def test_sync_never_rewrites_a_finished_week(db_engine):
     assert mk.sync_market(db_engine, 2026, 5, last_week=4, load=loader(1.0)) == 0
 
 
+@pytest.mark.db
+def test_sync_leaves_players_whose_game_has_started(db_engine):
+    from ffproj.db.models import Player
+    from ffproj.db.upsert import upsert_df
+    from ffproj.models.predict import save_projections
+    upsert_df(db_engine, Player.__table__, pd.DataFrame({
+        "gsis_id": ["p1", "p2"], "sleeper_id": ["1", "2"], "espn_id": ["11", "22"]}), ["gsis_id"])
+    save_projections(db_engine, {3: pd.DataFrame({
+        "position": "WR", "team": ["DET", "KC"], "opponent": "X", "mean": 9.0, "q0.50": 9.0},
+        index=["p1", "p2"])}, 2026, "v1")
+
+    def sync(points, started=frozenset()):
+        def load(season, weeks, refresh=False):
+            return _market_rows(*[("sleeper", i, "WR", None, season, w, points, 5.0)
+                                  for w in weeks for i in ("1", "2")])
+        mk.sync_market(db_engine, 2026, 3, last_week=4, load=load, started=started)
+        d = pd.read_sql("select * from market_projections where season = 2026", db_engine)
+        return d.set_index(["player_id", "week"])["points"]
+
+    sync(10.0)
+    after = sync(20.0, frozenset(["DET"]))
+    assert after["p1", 3] == 10.0 and after["p2", 3] == 20.0 and after["p1", 4] == 20.0
+
+
 def test_stat_lines_use_the_same_names_for_both_sites():
     d = mk.parse_sleeper(SLEEPER, 2026, 3).set_index("source_id")
     assert json.loads(d.loc["2", "stats"]) == {"pass_td": 2.0, "pass_yd": 250.0, "pass_int": 1.0}

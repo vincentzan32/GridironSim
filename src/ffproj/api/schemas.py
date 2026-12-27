@@ -19,6 +19,7 @@ class Projection(BaseModel):
     position: str
     team: str | None
     opponent: str | None
+    away: bool | None = None
     season: int
     week: int
     injury: str | None = None  # Sleeper's status at the last refresh ("Questionable"...)
@@ -48,6 +49,7 @@ class GamePoints(BaseModel):
     season: int
     week: int
     opponent: str | None
+    away: bool | None = None
     points: float
 
 
@@ -99,6 +101,7 @@ class GameLogRow(StatLine):
     week: int
     team: str | None
     opponent: str | None
+    away: bool | None = None
     points: float
     ours: float | None = None      # projections made before the game (None: none stored)
     low: float | None = None       # our 80% range
@@ -302,6 +305,7 @@ class MatchupPlayer(BaseModel):
     position: str | None = None
     team: str | None = None
     opponent: str | None = None
+    away: bool | None = None
     injury: str | None = None
     projected: float               # expected final points
     points: float | None = None    # points so far, once the player's game has started
@@ -460,6 +464,7 @@ class AdvisorPlayer(BaseModel):
     injury_status: str | None = None
     proj: float | None = None          # projection for the week in question, if any
     opponent: str | None = None
+    away: bool | None = None
     note: str | None = None            # why there's no projection (bye, Out, ...)
 
 

@@ -20,6 +20,7 @@ export interface Projection {
   position: string
   team: string | null
   opponent: string | null
+  away?: boolean | null
   season: number
   week: number
   injury: string | null
@@ -29,7 +30,7 @@ export interface Projection {
   quantiles: Quantiles
 }
 
-export interface GamePoints { season: number; week: number; opponent: string | null; points: number }
+export interface GamePoints { season: number; week: number; opponent: string | null; away?: boolean | null; points: number }
 export interface PlayerInfo { player_id: string; name: string | null; position: string | null; team: string | null; age: number | null }
 export interface PlayerDetail { player: PlayerInfo | null; projection: Projection | null; upcoming: Projection[]; recent: GamePoints[] }
 export interface PlayerHit { player_id: string; name: string; position: string; team: string | null }
@@ -44,6 +45,7 @@ export type GameLogRow = StatLine & {
   week: number
   team: string | null
   opponent: string | null
+  away?: boolean | null
   points: number
   ours: number | null // projections made before the game; null when none is stored
   low: number | null
@@ -181,6 +183,7 @@ export interface MatchupPlayer {
   position: string | null
   team: string | null
   opponent: string | null
+  away?: boolean | null
   injury: string | null
   projected: number // expected final points
   points: number | null // so far, once the game has started
@@ -407,6 +410,7 @@ export interface AdvisorPlayer {
   injury_status: string | null
   proj: number | null
   opponent: string | null
+  away?: boolean | null
   note: string | null
 }
 export interface TeamRef { team_id: string; name: string; owner: string | null }

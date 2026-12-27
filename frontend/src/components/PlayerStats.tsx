@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api, ApiError, type GameLogRow, type StatLine } from '../api'
 import { ErrorBox, Loading, StatTile } from './ui'
 import { ProjectionChart } from './charts'
-import { pts, useAsync, useWidth } from '../hooks'
+import { pts, useAsync, useWidth, versus } from '../hooks'
 
 type Col = { label: string; title: string; get: (s: StatLine) => string }
 const n = (k: keyof StatLine) => (s: StatLine) => (s[k] == null ? '–' : String(Math.round(s[k] as number)))
@@ -87,7 +87,7 @@ export function PlayerStats({ id, position }: { id: string; position: string }) 
                 return (
                   <tr key={g.week}>
                     <td className="py-2 pr-2 pl-5 font-semibold sm:pl-6">{g.week}</td>
-                    <td className="muted px-2 text-xs font-medium">{g.opponent}</td>
+                    <td className="muted px-2 text-xs font-medium">{versus(g)}</td>
                     <td className="tabular px-2 text-right font-bold">{pts(g.points)}</td>
                     {compared && [proj(g.ours, 'o'), proj(g.sleeper, 's'), proj(g.espn, 'e')]}
                     {cols.map((c) => <td key={c.label} className="muted tabular px-2 text-right last:pr-5">{c.get(g)}</td>)}

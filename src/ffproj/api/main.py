@@ -10,7 +10,7 @@ from pydantic import AfterValidator
 
 from ffproj.advisor import llm
 from ffproj.api import ratelimit, schemas
-from ffproj.api.service import NoProjections, Service, UnknownTeam, game_state
+from ffproj.api.service import NoProjections, Service, UnknownTeam, as_bool, game_state
 from ffproj.custom import check_format, describe
 from ffproj.db.session import get_engine
 from ffproj.ingest.league import (
@@ -330,6 +330,7 @@ def league_matchups(request: Request, league_key: str | None = LEAGUE_Q,
                    "position": None if known is None else known["position"],
                    "team": None if row is None else row["team"],
                    "opponent": None if row is None else row["opponent"],
+                   "away": None if row is None else as_bool(row.get("away")),
                    "injury": None if row is None else row.get("injury") or None}
     left = svc.games_left(league.season, week)
     return {"league": league.name, "week": week, "games": games,

@@ -85,6 +85,18 @@ async function main() {
         await page.getByLabel('Your draft spot').selectOption('5')
         await page.getByRole('button', { name: 'Start drafting' }).click()
       } },
+    { file: 'auction.png', url: '/draft', h: 1100, wait: '[data-testid=on-the-block]',
+      before: async (page) => {
+        await page.getByRole('tab', { name: 'Auction' }).click()
+        await page.getByRole('button', { name: 'Start auction' }).click()
+        // Two sales, then a third player up for bids.
+        for (const [price, who] of [['58', 'I got him'], ['66', 'Someone else did'], []]) {
+          await page.getByRole('button', { name: /^Bid on/ }).first().click()
+          if (!price) break
+          await page.getByLabel('Sold for').fill(price)
+          await page.getByRole('button', { name: who }).click()
+        }
+      } },
     { file: 'accuracy.png', url: '/accuracy', h: 1100, wait: 'table tbody tr' },
     { file: 'startsit.png', url: `/start-sit?a=${pair[0].player_id}&b=${pair[1].player_id}`, h: 800, wait: 'text=Wins the matchup in' },
     { file: 'matchups.png', url: '/matchups', h: 900, wait: '[data-testid=matchup]' },
