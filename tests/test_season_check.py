@@ -134,3 +134,5 @@ def test_replay_and_report(sc):
     assert per_league["p_champion"].sum().tolist() == pytest.approx([1, 1, 1])
     text = sc["report"](d, resamples=10)
     assert "## Won the title" in text and "week 12:" in text
+    site = sc["for_site"](d)
+    assert site["leagues"] == 3 and all(0 <= b["did"] <= 1 for b in site["bands"])

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, type Accuracy as AccuracyData, type SourceErrors } from '../api'
 import calibration from '../calibration.json'
+import odds from '../odds.json'
 import { SourceLines } from '../components/charts'
 import { EmptyState, ErrorBox, Icon, Loading, PageTitle, PositionBadge, Segmented, StatTile } from '../components/ui'
 import { pct, useAsync } from '../hooks'
@@ -52,9 +53,10 @@ function Results({ d, overall, k }: { d: AccuracyData; overall: SourceErrors; k:
         <SourceLines rows={d.by_week.map((w) => ({ week: w.week, ours: w.ours[k], sleeper: w.sleeper[k], espn: w.espn[k] }))}
           labels={LABEL} />
       </section>
-      <div className="grid gap-5 md:grid-cols-2">
+      <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
         {d.start_sit.right && <RightCalls right={d.start_sit.right} calls={d.start_sit.calls} season={d.season} />}
-        <Calibration />
+        <StartSitCalibration />
+        <OddsCalibration />
       </div>
       <section className="card overflow-hidden">
         <h2 className="px-5 pt-5 pb-3 font-semibold sm:px-6">By position</h2>
@@ -111,12 +113,32 @@ function RightCalls({ right, calls, season }: { right: Record<(typeof SOURCES)[n
 }
 
 /** From scripts/benchmark.py: past seasons replayed, each by a model that hadn't seen it. */
-function Calibration() {
+function StartSitCalibration() {
   const { bands, seasons } = calibration
   return (
-    <section className="card p-5 sm:p-6" data-testid="calibration">
-      <h2 className="font-semibold">Do our percentages come true?</h2>
-      <p className="muted mb-3 text-xs">When Start / Sit says a player wins this often, he really does this often.</p>
+    <Calibration id="calibration" title="Do our percentages come true?" bands={bands}
+      sub="When Start / Sit says a player wins this often, he really does this often."
+      note={`${seasons[0]}–${seasons[seasons.length - 1]}, startable players, same position and week. The line marks what we said.`} />
+  )
+}
+
+/** From scripts/season_check.py. */
+function OddsCalibration() {
+  const { bands, seasons, leagues } = odds
+  return (
+    <Calibration id="odds-calibration" title="Do our playoff odds come true?" bands={bands}
+      sub="When a team's playoff chance is this high, it really makes it this often."
+      note={`${leagues} made-up leagues, played out with real results from ${seasons[0]}–${seasons[seasons.length - 1]}. The simulator was tuned on the same seasons.`} />
+  )
+}
+
+function Calibration({ id, title, sub, note, bands }: {
+  id: string; title: string; sub: string; note: string; bands: { band: string | number; said: number; did: number }[]
+}) {
+  return (
+    <section className="card p-5 sm:p-6" data-testid={id}>
+      <h2 className="font-semibold">{title}</h2>
+      <p className="muted mb-3 text-xs">{sub}</p>
       <table className="w-full text-sm">
         <thead><tr className="eyebrow text-left"><th className="pb-1 font-semibold whitespace-nowrap">We said</th><th className="w-full px-3"><span className="sr-only">Chart</span></th><th className="pb-1 text-right font-semibold whitespace-nowrap">It happened</th></tr></thead>
         <tbody>
@@ -132,7 +154,7 @@ function Calibration() {
           ))}
         </tbody>
       </table>
-      <p className="faint mt-3 text-xs">{seasons[0]}–{seasons[seasons.length - 1]}, startable players, same position and week. The line marks what we said.</p>
+      <p className="faint mt-3 text-xs">{note}</p>
     </section>
   )
 }

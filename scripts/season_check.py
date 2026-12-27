@@ -16,13 +16,14 @@ Then: of the teams given a 30% chance, did 30% make it?
 The leagues of one season share the same real players and games, so they aren't independent.
 The intervals resample whole starting points (season and week), not teams.
 
-Writes reports/season_odds.md.
+Writes reports/season_odds.md and frontend/src/odds.json (for the Accuracy page).
 
 Usage (needs an ingested database and scripts/build_features.py):
     python scripts/season_check.py            # ~15 min
 """
 
 import argparse
+import json
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 
@@ -30,7 +31,7 @@ import benchmark
 import numpy as np
 import pandas as pd
 
-from ffproj.config import POSITIONS, REPORTS_DIR, features_path
+from ffproj.config import POSITIONS, PROJECT_ROOT, REPORTS_DIR, features_path
 from ffproj.db.session import get_engine
 from ffproj.features.build import feature_columns, special_feature_columns
 from ffproj.features.load import Tables, load_tables
@@ -269,6 +270,16 @@ def report(d: pd.DataFrame, resamples: int = 500) -> str:
     return "\n".join(out)
 
 
+def for_site(d: pd.DataFrame) -> dict:
+    """The playoff table, for the Accuracy page."""
+    t = bands(d, "playoff").reset_index()
+    return {"seasons": sorted(int(s) for s in d["season"].unique()),
+            "leagues": int(d.groupby(["season", "start", "league"]).ngroups),
+            "bands": [{"band": r["chance"], "said": round(r["we said"], 2),
+                       "did": round(r["happened"], 2)}
+                      for _, r in t.iterrows()]}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seasons", type=int, nargs="+", default=list(SEASONS))
@@ -287,6 +298,8 @@ def main() -> None:
     REPORTS_DIR.mkdir(exist_ok=True)
     text = report(d)
     (REPORTS_DIR / "season_odds.md").write_text(text, encoding="utf-8")
+    (PROJECT_ROOT / "frontend" / "src" / "odds.json").write_text(
+        json.dumps(for_site(d), indent=1) + "\n", encoding="utf-8")
     print(text)
 
 
