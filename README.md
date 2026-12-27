@@ -431,7 +431,10 @@ an overall bucket shared by everyone ([ratelimit.py](src/ffproj/api/ratelimit.py
 ### Known limitations
 - Custom scoring covers per-stat rules for QB, RB, WR and TE. First downs, yardage and
   long-play bonuses, and a league's own kicker or defense scoring aren't covered; the app
-  says so. ESPN's TE premium isn't detected (the library we use doesn't report it).
+  says so.
+- ESPN leagues get the same live points, lineups and roster rules as Sleeper ones. The loader
+  was checked on one real league's saved reply (2018, from `espn_api`'s own tests), but not
+  while games were on, and its TE premium and re-seeding settings only on made-up replies.
 - The projections lean on Sleeper's and ESPN's public feeds. If one is missing for a player,
   the average uses what's left.
 - An ESPN league's season review has luck but no lineups: ESPN only sends past lineups one

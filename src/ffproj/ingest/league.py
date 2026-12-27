@@ -14,6 +14,7 @@ import logging
 import re
 import time
 from collections import OrderedDict
+from datetime import UTC, datetime, timedelta
 
 import pandas as pd
 
@@ -104,6 +105,10 @@ UNAVAILABLE_STATUSES = {"OUT", "INJURY_RESERVE", "SUSPENSION"}
 # ESPN team abbreviations that differ from nflverse's (used to match D/ST to a team code).
 ESPN_TEAM_CODES = {"WSH": "WAS", "LAR": "LA"}
 ESPN_FIRST_DOWNS = {211, 212, 213}  # its scoring ids for first downs
+ESPN_CATCH = 53     # its scoring id for a reception
+ESPN_TE = "6"       # its id for tight ends in a rule that pays positions differently
+ESPN_DST = "16"
+SLOT_ORDER = ["QB", "RB", "WR", "TE", "FLEX", "WRRB_FLEX", "REC_FLEX", "SUPER_FLEX", "K", "DEF"]
 
 
 def build_id_map(players: pd.DataFrame) -> tuple[dict, dict]:
@@ -121,8 +126,12 @@ def _text(value) -> str | None:
     return None if value is None else str(value)
 
 
-def league_from_espn(espn, players: pd.DataFrame, season: int) -> tuple[League, list[dict]]:
-    """Convert an espn_api League. Returns (league, unmatched players) for reporting."""
+def league_from_espn(espn, players: pd.DataFrame, season: int,
+                     week_points: dict[tuple[str, int], float] | None = None,
+                     ) -> tuple[League, list[dict]]:
+    """Convert an espn_api League. Returns (league, unmatched players) for reporting.
+    `week_points` ({(team id, NFL week): points}) is only needed halfway through a two-week
+    playoff round, when espn_api has just the round's total."""
     by_espn, by_name = build_id_map(players)
     s = espn.settings
     unmatched: list[dict] = []
@@ -135,25 +144,47 @@ def league_from_espn(espn, players: pd.DataFrame, season: int) -> tuple[League, 
     def to_week(period: int) -> int:
         return period_week.get(period, period) if period_week else period
 
+    slots = {}
+    for label, count in s.position_slot_counts.items():
+        if count and label in ESPN_SLOT_MAP:
+            slots[ESPN_SLOT_MAP[label]] = slots.get(ESPN_SLOT_MAP[label], 0) + count
+    starter_slots = [slot for slot in SLOT_ORDER for _ in range(slots.get(slot, 0))]
+
+    week = espn_week(espn)
+    live: dict[str, float] = {}
     teams = []
     for t in espn.teams:
-        pids = []
+        pids, reserve = [], []
+        lineup: dict[str, list] = {}  # slot -> who is in it
         for pl in t.roster:
-            if pl.position == "D/ST":  # a team defense: our id is the team code
+            where = getattr(pl, "lineupSlot", "")
+            is_dst = pl.position == "D/ST"
+            if is_dst:  # a team defense: our id is the team code
                 team = str(getattr(pl, "proTeam", "") or "").upper()
-                pids.append(ESPN_TEAM_CODES.get(team, team))
+                gsis = ESPN_TEAM_CODES.get(team, team)
+            else:
+                gsis = by_espn.get(str(pl.playerId)) or by_name.get((norm_name(pl.name),
+                                                                      pl.position))
+            if where in ESPN_SLOT_MAP:
+                lineup.setdefault(ESPN_SLOT_MAP[where], []).append(gsis)
+            points = ((getattr(pl, "stats", None) or {}).get(week) or {}).get("points")
+            if gsis is not None and points is not None:
+                live[gsis] = float(points)
+            if is_dst:
+                pids.append(gsis)
                 continue
             if pl.position not in ALL_POSITIONS:
                 continue
-            gsis = by_espn.get(str(pl.playerId)) or by_name.get((norm_name(pl.name),
-                                                                  pl.position))
             if gsis is None:
                 unmatched.append({"team": t.team_name, "name": pl.name,
                                   "position": pl.position})
                 continue
             pids.append(gsis)
-            if (getattr(pl, "injuryStatus", None) or "") in UNAVAILABLE_STATUSES:
+            if where == "IR":
+                reserve.append(gsis)
+            if where == "IR" or (getattr(pl, "injuryStatus", None) or "") in UNAVAILABLE_STATUSES:
                 out_now.add(gsis)
+        starters = [lineup[slot].pop(0) if lineup.get(slot) else None for slot in starter_slots]
         owner = (getattr(t, "owners", None) or [{}])[0] or {}
         teams.append(Team(team_id=str(t.team_id), name=t.team_name, player_ids=pids,
                           wins=t.wins, losses=t.losses, ties=t.ties,
@@ -161,6 +192,9 @@ def league_from_espn(espn, players: pd.DataFrame, season: int) -> tuple[League, 
                           owner=owner.get("displayName") or " ".join(
                               x for x in (owner.get("firstName"), owner.get("lastName")) if x),
                           owner_id=str(owner.get("id") or ""),
+                          starters=starters if any(starters) else [], reserve=reserve,
+                          roster_size=sum(getattr(pl, "lineupSlot", "") != "IR"
+                                          for pl in t.roster),
                           division=_text(getattr(t, "division_id", None))))
 
     # Each team's schedule lists its opponent per matchup period; dedupe pairs.
@@ -174,22 +208,24 @@ def league_from_espn(espn, players: pd.DataFrame, season: int) -> tuple[League, 
                 seen.add(pair)
                 schedule.append(Matchup(to_week(period), pair[1], pair[2]))
 
-    slots = {}
-    for label, count in s.position_slot_counts.items():
-        if count and label in ESPN_SLOT_MAP:
-            slots[ESPN_SLOT_MAP[label]] = slots.get(ESPN_SLOT_MAP[label], 0) + count
-
     tiebreak = "head_to_head" if "H2H" in str(s.playoff_seed_tie_rule).upper() \
         else "points_for"
     playoff_rounds = espn_playoff_rounds(s, periods)
     league = League(
         name=s.name, season=season,
-        current_week=espn_week(espn),
+        current_week=week,
         regular_season_weeks=to_week(s.reg_season_count),
         playoff_teams=s.playoff_team_count, teams=teams, schedule=schedule, slots=slots,
         tiebreaker=tiebreak, unavailable_now=out_now,
         playoff_weeks=[w for r in playoff_rounds for w in r], playoff_rounds=playoff_rounds,
-        actual_scores=espn_playoff_scores(espn, playoff_rounds),
+        actual_scores=(espn_playoff_scores(espn, playoff_rounds)
+                       | unfinished_round(week_points or {}, playoff_rounds, week)),
+        live_points=live, starter_slots=starter_slots,
+        bench_slots=s.position_slot_counts.get("BE"),
+        ir_slots=int(s.position_slot_counts.get("IR") or 0),
+        ir_rules={"reserve_allow_out": 1},  # ESPN's IR takes players who are out or on IR
+        trade_deadline=espn_deadline(getattr(s, "trade_deadline", 0), season, week),
+        reseed=bool((getattr(s, "_raw_schedule_settings", None) or {}).get("playoffReseed")),
         median_game=bool(getattr(s, "median_scoring", False)),
         results=espn_results(espn, periods),
     )
@@ -201,12 +237,24 @@ def league_from_espn(espn, players: pd.DataFrame, season: int) -> tuple[League, 
     # items but not 53 gives 0 per catch (standard). No items at all: we can't tell.
     items = {int(x["id"]): float(x.get("points") or 0)
              for x in getattr(s, "scoring_format", None) or [] if "id" in x}
-    league.scoring_format = league_format({
-        k: items[int(espn_id)] for k, (_, espn_id, *_) in RULES.items()
-        if espn_id and int(espn_id) in items}) if items else DEFAULT_FORMAT
-    if ESPN_FIRST_DOWNS & {i for i, points in items.items() if points}:
-        league.notes = ["Your league gives points for first downs. Those aren't in the "
-                        "projections."]
+    points = {k: items[int(espn_id)] for k, (_, espn_id, *_) in RULES.items()
+              if espn_id and int(espn_id) in items}
+    # A rule can pay some positions differently: {position id: points}.
+    by_position = {int(x["statId"]): {k: float(v) for k, v in x["pointsOverrides"].items()
+                                      if k != ESPN_DST}
+                   for x in (getattr(s, "_raw_scoring_settings", None) or {}).get(
+                       "scoringItems", []) if x.get("pointsOverrides")}
+    te_catch = by_position.get(ESPN_CATCH, {}).pop(ESPN_TE, None)
+    if te_catch is not None:
+        points["bonus_rec_te"] = te_catch - points.get("rec", 0.0)
+    league.scoring_format = league_format(points) if items else DEFAULT_FORMAT
+    if ESPN_FIRST_DOWNS & {i for i, worth in items.items() if worth}:
+        league.notes.append("Your league gives points for first downs. Those aren't in the "
+                            "projections.")
+    if any(worth != items.get(stat, 0.0) for stat, rule in by_position.items()
+           for worth in rule.values()):
+        league.notes.append("Your league scores some positions differently. The projections "
+                            "only count that for tight ends' catches.")
     return league, unmatched
 
 
@@ -250,6 +298,35 @@ def espn_playoff_rounds(s, periods: dict[int, list]) -> list[list[int]]:
     length = int(getattr(s, "playoff_matchup_period_length", 0) or 1)
     last = int(periods[reg][-1]) if reg in periods else reg
     return [list(range(last + 1 + r * length, last + 1 + (r + 1) * length)) for r in range(n)]
+
+
+def espn_deadline(ms: float | None, season: int, week: int, now: datetime | None = None
+                  ) -> int | None:
+    """The last NFL week trades go through, from ESPN's deadline (a time in milliseconds;
+    0 = none). NFL weeks run Tuesday to Monday; week 1 starts the day after Labor Day."""
+    if not ms:
+        return None
+    when = datetime.fromtimestamp(ms / 1000, UTC)
+    sept_1 = datetime(season, 9, 1, tzinfo=UTC)
+    week_1 = sept_1 + timedelta(days=-sept_1.weekday() % 7 + 1)
+    last = (when - week_1).days // 7 + 1
+    # Passed earlier this week: trades are already closed.
+    return min(last, week - 1) if when <= (now or datetime.now(UTC)) else last
+
+
+def unfinished_round(week_points: dict[tuple[str, int], float], rounds: list[list[int]],
+                     week: int) -> dict[tuple[str, int], float]:
+    """Scores for the finished weeks of a two-week playoff round that's still going."""
+    done = {w for r in rounds if r and r[0] < week <= r[-1] for w in r if w < week}
+    return {(t, w): points for (t, w), points in week_points.items() if w in done}
+
+
+def espn_week_points(espn) -> dict[tuple[str, int], float]:
+    """{(team id, NFL week): points} for every week played. Costs a request."""
+    games = espn.espn_request.league_get(params={"view": "mMatchup"}).get("schedule") or []
+    return {(str(side["teamId"]), int(w)): float(points)
+            for g in games for side in (g.get("home"), g.get("away")) if side
+            for w, points in (side.get("pointsByScoringPeriod") or {}).items()}
 
 
 def espn_playoff_scores(espn, rounds: list[list[int]]) -> dict:
@@ -671,7 +748,14 @@ def fetch_espn(league_id: str, players: pd.DataFrame, season: int,
         raise LeagueNotFound(f"No ESPN league with ID {league_id} for {season}.") from e
     except Exception as e:  # network, ESPN outages, unexpected payloads
         raise LeagueError(f"ESPN didn't answer ({e.__class__.__name__}); try again.") from e
-    return league_from_espn(espn, players, season)
+    league, unmatched = league_from_espn(espn, players, season)
+    if any(r[0] < league.current_week <= r[-1] for r in league.playoff_rounds):
+        try:
+            week_points = espn_week_points(espn)
+        except Exception as e:
+            raise LeagueError(f"ESPN didn't answer ({e.__class__.__name__}); try again.") from e
+        league, unmatched = league_from_espn(espn, players, season, week_points)
+    return league, unmatched
 
 
 CACHE_SIZE = 64  # most recently used leagues kept in memory
