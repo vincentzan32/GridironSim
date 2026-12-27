@@ -391,6 +391,11 @@ an overall bucket shared by everyone ([ratelimit.py](src/ffproj/api/ratelimit.py
 - The three format models are trained independently, so the gap between a player's
   full-PPR and half-PPR projections is close to, but not exactly, half the player's expected
   catches.
+- The season simulation keeps today's rosters: it models neither future injuries nor the
+  players managers will pick up. Startable players appear in about 92% of games a week ahead
+  and 82% six weeks ahead. But replaying one league from weeks 3, 6, 9 and 12, simulated team
+  scores came out 4–10 points a week too low, not too high, because pickups added more than
+  injuries took away. Modeling injuries alone would have made that worse.
 - Correlation is modeled for QBs and defenses only. Smaller links (the two QBs in a
   shootout, a kicker and his defense) are left out.
 - Kicker and defense points are computed from nflverse box scores and checked against

@@ -104,3 +104,26 @@ def test_no_advice_before_the_season_starts():
     r = advise(build_context(lg, "T0", make_book(), players_table(), None, None,
                              season=lg.season, n_sims=200, seed=0))
     assert r["not_started"] and not r["season_over"] and r["waivers"] == []
+
+
+def test_no_trade_ideas_after_the_deadline():
+    from ffproj.advisor.report import advise
+    lg = make_league()
+    lg.trade_deadline = lg.current_week - 1
+    r = advise(build_context(lg, "T0", make_book(), players_table(), None, None, season=2026,
+                             n_sims=200, seed=0))
+    assert r["trades"] == {"open": False, "deadline": 2, "two_team": [], "three_way": []}
+    assert r["start_sit"]["best"]  # the rest of the advice is still there
+
+
+def test_a_pickup_whose_game_has_begun_reads_as_played_not_bye():
+    from ffproj.advisor.waivers import _weekly
+    lg, book = make_league(), make_book()
+    team = book[3].loc["f_rb", "team"]
+    book[3] = book[3].drop(index="f_rb")  # what lock_started does to a free agent
+    rows = {}
+    for started in (set(), {team}):
+        ctx = build_context(lg, "T0", book, players_table(), None, None, season=2026,
+                            n_sims=200, seed=0, started=started)
+        rows[bool(started)] = [w["played"] for w in _weekly(ctx, "f_rb", None)]
+    assert rows[True] == [True, False, False] and not any(rows[False])

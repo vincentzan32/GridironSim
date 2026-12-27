@@ -6,7 +6,7 @@ import {
 } from '../api'
 import { EmptyState, ErrorBox, Icon, InjuryTag, Loading, NotStarted, PageTitle, PositionBadge, SeasonOver, StatTile } from '../components/ui'
 import { pct, pts, useAsync } from '../hooks'
-import { platformName, SCORING_LABEL, useLeague } from '../league'
+import { platformName, SCORING_ADJ, useLeague } from '../league'
 
 // ---------------------------------------------------------------- formatting
 
@@ -171,7 +171,7 @@ function WaiverCard({ w, weeks }: { w: WaiverAdvice; weeks: number[] }) {
       <div className="faint mt-2 flex flex-wrap gap-x-4 text-xs">
         <span><Delta d={w.points_gain} unit="pts" /> over {weeks.length > 1 ? `weeks ${weeks[0]}–${weeks[weeks.length - 1]}` : `week ${weeks[0]}`}</span>
         {w.playoff_prob_delta != null && Math.abs(w.playoff_prob_delta) >= 0.001 && <span>Playoffs <Delta d={w.playoff_prob_delta} /></span>}
-        <span className="tabular">By week: {w.weekly.map((x) => `${x.week}: ${x.add == null ? 'bye/out' : pts(x.add)}`).join(' · ')}</span>
+        <span className="tabular">By week: {w.weekly.map((x) => `${x.week}: ${x.add != null ? pts(x.add) : x.played ? 'played' : 'bye/out'}`).join(' · ')}</span>
       </div>
     </div>
   )
@@ -367,7 +367,7 @@ export default function Advisor() {
     </button>
   )
   const title = <PageTitle eyebrow="Advisor" title="What should I do this week?" actions={<>{picker}{teamId && toChat}</>}
-    sub={<>Every number comes from our {SCORING_LABEL[lg.scoring].toLowerCase()} projections and simulating the rest of the
+    sub={<>Every number comes from our {SCORING_ADJ[lg.scoring]} projections and simulating the rest of the
       season. Nothing is changed or sent{where && where !== 'Demo' ? ` on ${where}` : ''}.</>} />
 
   if (teams.error) return <>{title}<ErrorBox error={teams.error} /></>
@@ -420,7 +420,7 @@ function ReportView({ r }: { r: AdvisorReport }) {
       </Section>
 
       <Section id="adv-stream" title={`K / DEF streaming · week ${r.week}`} count={r.streaming.length}>
-        {r.streaming.length === 0 ? <Nothing>Your kicker and defense are the best available for next week.</Nothing>
+        {r.streaming.length === 0 ? <Nothing>Your kicker and defense are the best available this week.</Nothing>
           : <div className="card divide-y divide-[var(--border)]">{r.streaming.map((s) => <StreamRow key={s.add.player_id} s={s} />)}</div>}
       </Section>
 
@@ -435,15 +435,10 @@ function ReportView({ r }: { r: AdvisorReport }) {
           : r.ir.move_to_ir.length === 0 && <Nothing>{r.ir.open_slots ? 'No injured player is worth stashing for the playoffs.' : 'No open IR slot.'}</Nothing>}
       </Section>
 
-      <Section id="adv-trades" title="Trade ideas" count={r.trades.two_team.length + r.trades.three_way.length}
-        sub="Ideas that raise your title odds without costing the other manager much (win-win first). Drafted messages are never sent for you.">
-        {!r.trades.open && (
-          <div className="card mb-3 flex gap-2 px-4 py-2.5 text-sm" role="note" style={{ borderColor: 'var(--series-2)', background: 'var(--series-2-soft)' }}>
-            <span style={{ color: 'var(--series-2)' }}><Icon.alert /></span>
-            The trade deadline (week {r.trades.deadline}) has passed. These ideas can't be processed this season.
-          </div>
-        )}
-        {r.trades.two_team.length === 0 && r.trades.three_way.length === 0
+      <Section id="adv-trades" title="Trade ideas" count={r.trades.open ? r.trades.two_team.length + r.trades.three_way.length : undefined}
+        sub={r.trades.open ? 'Ideas that raise your title odds without costing the other manager much (win-win first). Drafted messages are never sent for you.' : undefined}>
+        {!r.trades.open ? <Nothing>Your league's trade deadline (week {r.trades.deadline}) has passed. Ideas will be back next season.</Nothing>
+          : r.trades.two_team.length === 0 && r.trades.three_way.length === 0
           ? <EmptyState icon={<Icon.swap />} title="No trade ideas">No realistic trade improves your title odds right now.</EmptyState>
           : <div className="space-y-3">
             {r.trades.two_team.map((t, i) => <TradeCard key={i} t={t} />)}

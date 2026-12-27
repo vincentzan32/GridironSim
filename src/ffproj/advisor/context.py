@@ -56,6 +56,7 @@ class AdvisorContext:
     n_sims: int = 20000
     seed: int = 0
     locked: dict[str, str] = field(default_factory=dict)  # this week's started players
+    started: set[str] = field(default_factory=set)  # NFL teams whose game this week has begun
     _memo: dict = field(default_factory=dict, repr=False, compare=False)
 
     @property
@@ -154,12 +155,13 @@ def mask_book(book: dict[int, pd.DataFrame], first_week: int, out_now: set[str],
 def build_context(league: League, team_id: str, book: dict[int, pd.DataFrame],
                   players: pd.DataFrame, directory: pd.DataFrame | None = None,
                   form: pd.DataFrame | None = None, season: int = 0, n_sims: int = 20000,
-                  seed: int = 0) -> AdvisorContext:
+                  seed: int = 0, started: set[str] | None = None) -> AdvisorContext:
     """Assemble an AdvisorContext.
 
     players: our players table (gsis_id, name, position, sleeper_id).
     directory: Sleeper's slim directory (injury fields), optional.
     form: per player and season: player_id, season, games, ppg, last_week (optional).
+    started: NFL teams whose game this week has begun, to tell "played" from "bye".
     """
     league.team(team_id)  # raises if unknown
     names = players.set_index("gsis_id")
@@ -208,7 +210,8 @@ def build_context(league: League, team_id: str, book: dict[int, pd.DataFrame],
     return AdvisorContext(league=league, team_id=team_id, book=masked, players=info,
                           free_agents=free_agents, injured_free_agents=injured_fa,
                           form=_form_map(form, season), raw_book=book, season=season,
-                          n_sims=n_sims, seed=seed, locked=locked_starters(league, masked))
+                          n_sims=n_sims, seed=seed, locked=locked_starters(league, masked),
+                          started=started or set())
 
 
 def _injuries_by_gsis(players: pd.DataFrame, directory: pd.DataFrame | None) -> dict:

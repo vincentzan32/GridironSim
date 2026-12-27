@@ -406,7 +406,7 @@ export interface WaiverAdvice extends OddsChange {
   move_to_ir: AdvisorPlayer | null
   uses_open_spot: boolean
   points_gain: number
-  weekly: { week: number; add: number | null; drop: number | null }[]
+  weekly: { week: number; add: number | null; drop: number | null; played: boolean }[]
 }
 export interface StreamAdvice {
   position: string

@@ -446,6 +446,7 @@ class WeekPoints(BaseModel):
     week: int
     add: float | None
     drop: float | None
+    played: bool = False
 
 
 class WaiverAdvice(BaseModel):
