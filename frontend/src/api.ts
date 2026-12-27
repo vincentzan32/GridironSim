@@ -263,6 +263,7 @@ export interface PlayoffOdds {
   n_sims: number
   playoff_weeks: number[]
   median_game?: boolean
+  divisions?: number
   reseed?: boolean
   current_week: number
   season_over: boolean

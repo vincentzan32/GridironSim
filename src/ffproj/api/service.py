@@ -119,10 +119,11 @@ class Service:
         return [f for f in SCORING_FORMATS if f in have]
 
     def players(self) -> pd.DataFrame:
-        if self._players is None:
+        players = self._players  # a local copy: book() clears the cache after a refresh
+        if players is None:
             with self.engine.connect() as conn:
-                self._players = pd.read_sql("select * from players", conn)
-        return self._players
+                players = self._players = pd.read_sql("select * from players", conn)
+        return players
 
     # ------------------------------------------------------------------ projections
     def book(self, scoring: str | None = None) -> tuple[int | None, dict[int, pd.DataFrame]]:
@@ -140,6 +141,8 @@ class Service:
         with self._lock:
             if key != self._book_keys.get(fmt):
                 self._books[fmt] = load_book(self.engine, season, weeks, fmt) if season else {}
+                if fmt in self._book_keys:  # a refresh ran: names, teams and form changed too
+                    self._players, self._form = None, {}
                 self._book_keys[fmt] = key
             return season, self._books[fmt]
 
@@ -484,16 +487,17 @@ class Service:
         """Per player and season (this one and last): games, points per game (in the scoring
         format), last week."""
         key = (season, scoring or DEFAULT_FORMAT)
-        if key not in self._form:
+        cache = self._form  # a local copy, as in players()
+        if key not in cache:
             with self.engine.connect() as conn:
-                _make_room(self._form)
-                self._form[key] = pd.read_sql(text(
+                _make_room(cache)
+                cache[key] = pd.read_sql(text(
                     "select player_id, season, count(*) as games, "
                     f"avg({_points_sql(scoring)}) as ppg, max(week) as last_week "
                     "from player_weeks where season_type = 'REG' and season >= :s "
                     "group by player_id, season"), conn,
                     params={"s": season - 1, "off": _catch_off(scoring)})
-        return self._form[key]
+        return cache[key]
 
     @staticmethod
     def default_team(league) -> str:

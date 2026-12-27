@@ -277,6 +277,7 @@ class PlayoffOdds(BaseModel):
     n_sims: int
     playoff_weeks: list[int] = []
     median_game: bool = False   # every team also plays the league median each week
+    divisions: int = 0          # division winners get the top seeds (0 = no divisions)
     reseed: bool = False        # playoff bracket re-seeds each round
     current_week: int = 0
     season_over: bool = False   # the league's last game has been played

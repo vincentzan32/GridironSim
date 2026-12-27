@@ -246,6 +246,10 @@ def test_league_loading_and_the_sleeper_directory(engine, monkeypatch):
 def test_the_book_is_reloaded_when_a_new_batch_lands(engine):
     svc = Service(engine)
     assert svc.book()[1][3].loc["p1", "mean"] == 9.0
+    players, form = svc.players(), svc.form(2026)
+    svc.book()
+    assert svc.players() is players and svc.form(2026) is form  # kept between refreshes
     save_projections(engine, _book(13.0, weeks=(2, 3)), 2026, "v2", "ppr")
     assert svc.book()[1][3].loc["p1", "mean"] == 13.0
+    assert svc.players() is not players and svc.form(2026) is not form
     assert json.dumps(svc.search("al"))
