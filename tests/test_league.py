@@ -339,3 +339,15 @@ def test_an_espn_league_can_finish():
     done = league_from_espn(espn, PLAYERS, 2026)[0]
     assert done.over and not done.trades_open
     assert done.actual_scores == {("1", 3): 80.0, ("2", 3): 120.0}
+
+
+def test_a_sleeper_league_without_playoffs_plays_on():
+    from ffproj.ingest.league import league_from_sleeper, sleeper_regular_season, sleeper_week
+    state = {"season": "2026", "season_type": "regular", "week": 16}
+    lg = {"season": "2026", "settings": {"playoff_week_start": 15, "playoff_teams": 0}}
+    assert sleeper_regular_season(lg) == 17 and sleeper_week(state, lg) == 16
+    assert sleeper_week(state | {"season_type": "post", "week": 1}, lg) == 18  # over
+    # A league that doesn't say how many teams make it is assumed to have playoffs.
+    assert sleeper_regular_season({"settings": {}}) == 14
+    parsed, _ = league_from_sleeper(lg, [], [], {}, 16, PLAYERS.assign(sleeper_id=None))
+    assert parsed.playoff_teams == 0 and not parsed.over and parsed.playoff_weeks == []

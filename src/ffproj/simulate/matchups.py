@@ -30,9 +30,9 @@ def pairings(league: League, book: Book) -> list[tuple[str, str]]:
 
 def lineup(league: League, team_id: str, proj: pd.DataFrame) -> tuple[list[tuple], bool]:
     """([(slot, player id or None)], whether it is the lineup the manager set). Without one
-    we assume the best lineup by our projections."""
+    (or with every slot empty) we assume the best lineup by our projections."""
     team = league.team(team_id)
-    if team.starters and len(team.starters) == len(league.starter_slots):
+    if any(team.starters) and len(team.starters) == len(league.starter_slots):
         return list(zip(league.starter_slots, team.starters, strict=True)), True
     lookup = week_lookup(proj)
     out = set(team.reserve) | league.unavailable_now

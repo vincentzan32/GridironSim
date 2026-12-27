@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type MatchupPlayer, type MatchupSide } from '../api'
-import { EmptyState, ErrorBox, Icon, InjuryTag, Loading, PageTitle, PositionBadge, SeasonOver } from '../components/ui'
+import { EmptyState, ErrorBox, Icon, InjuryTag, Loading, NotStarted, PageTitle, PositionBadge, SeasonOver } from '../components/ui'
 import { pct, pts, useAsync } from '../hooks'
 import { useOwners } from '../owners'
 
@@ -23,13 +23,13 @@ export default function Matchups() {
 
   const isMine = (g: { a: MatchupSide; b: MatchupSide }) => g.a.team_id === mine || g.b.team_id === mine
   // Your game first and open; the rest closest first. You're always on the left.
-  const games = [...(d?.games ?? [])].sort((x, y) => Number(isMine(y)) - Number(isMine(x)))
+  const games = [...(d?.not_started ? [] : d?.games ?? [])].sort((x, y) => Number(isMine(y)) - Number(isMine(x)))
     .map((g) => (g.b.team_id === mine ? { a: g.b, b: g.a } : g))
   const guessed = games.some((g) => !g.a.lineup_set || !g.b.lineup_set)
   return (
     <div>
-      <PageTitle eyebrow={d?.league} title={d && !d.season_over ? `Week ${d.week} matchups` : 'Matchups'}
-        sub={!d ? 'Simulating this week’s games…' : d.season_over ? undefined : <>
+      <PageTitle eyebrow={d?.league} title={d && !d.season_over && !d.not_started ? `Week ${d.week} matchups` : 'Matchups'}
+        sub={!d ? 'Simulating this week’s games…' : d.season_over || d.not_started ? undefined : <>
           {d.playoffs ? 'Playoff games. ' : ''}Win chances from 10,000 simulations of the lineups {guessed ? 'we expect' : 'as they’re set'}
           {d.has_live_points && ', counting points already scored'}.
           {live && d.has_live_points && ' Updates by itself.'}
@@ -42,7 +42,8 @@ export default function Matchups() {
       {res.error && <ErrorBox error={res.error} />}
       {!d && !res.error && <Loading label="Simulating this week’s games…" rows={8} />}
       {d?.season_over && <SeasonOver />}
-      {d && !d.season_over && games.length === 0 && (
+      {d?.not_started && <NotStarted />}
+      {d && !d.season_over && !d.not_started && games.length === 0 && (
         <EmptyState icon={<Icon.trophy />} title="No games this week">Your league has no matchups in week {d.week}.</EmptyState>
       )}
       <div className="space-y-5">

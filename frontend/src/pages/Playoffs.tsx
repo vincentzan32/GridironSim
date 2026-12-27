@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { Bracket } from '../components/Bracket'
 import { Meter, SeedHeatmap } from '../components/charts'
-import { ErrorBox, Loading, PageTitle } from '../components/ui'
+import { ErrorBox, Loading, NotStarted, PageTitle } from '../components/ui'
 import { pct, pts, useAsync, useCanHover } from '../hooks'
 
 export default function Playoffs() {
@@ -14,6 +14,7 @@ export default function Playoffs() {
   const champion = o?.season_over && bracket ? o.teams.find((t) => t.champion_prob === 1) : undefined
   const alive = o?.teams.filter((t) => (t.champion_prob ?? 0) > 0).length ?? 0
   const canHover = useCanHover()
+  if (o?.not_started) return <div><PageTitle eyebrow={o.league} title="Playoff odds" /><NotStarted /></div>
   // Phones: the team column stays put while the numbers scroll sideways under it.
   const stick = 'max-sm:sticky max-sm:left-0 max-sm:border-r max-sm:border-[var(--grid)]'
   return (
@@ -21,8 +22,8 @@ export default function Playoffs() {
       <PageTitle eyebrow={o?.league} title={champion ? 'Playoff results' : 'Playoff odds'}
         sub={o ? <>
           {!o.season_over && <>{o.n_sims.toLocaleString()} simulated seasons · </>}regular season {!done
-            ? `week${o.weeks_remaining.length > 1 ? 's' : ''} ${o.weeks_remaining.join(', ')} left` : 'complete'} · top {o.playoff_teams} make
-          it (tiebreak: {o.tiebreaker.replace('_', ' ')}){o.median_game && <> · plus a weekly game vs the median</>}
+            ? `week${o.weeks_remaining.length > 1 ? 's' : ''} ${o.weeks_remaining.join(', ')} left` : 'complete'} · {o.playoff_teams
+            ? <>top {o.playoff_teams} make it</> : 'no playoffs, best record wins'} (tiebreak: {o.tiebreaker.replace('_', ' ')}){o.median_game && <> · plus a weekly game vs the median</>}
           {bracket && <> · playoffs weeks {o.playoff_weeks.join(', ')}{o.reseed && ' (re-seeded each round)'}</>}
         </> : 'Simulating the rest of the season…'}
         actions={<Link to="/playoffs/review" className="btn text-sm">Season review</Link>} />

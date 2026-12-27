@@ -91,3 +91,16 @@ def test_no_advice_once_the_season_is_over():
     assert r["season_over"] and r["odds"]["champion_prob"] in (0, 1)
     assert not (r["waivers"] or r["streaming"] or r["trades"]["two_team"]
                 or r["start_sit"]["alerts"])
+
+
+def test_no_advice_before_the_season_starts():
+    from ffproj.advisor.report import advise
+    lg = make_league()
+    assert not lg.not_started(lg.season) and lg.not_started(lg.season - 1)  # last year's numbers
+    assert not lg.not_started(None)
+    for t in lg.teams:
+        t.player_ids, t.starters = [], []
+    assert lg.not_started(lg.season)  # nobody drafted
+    r = advise(build_context(lg, "T0", make_book(), players_table(), None, None,
+                             season=lg.season, n_sims=200, seed=0))
+    assert r["not_started"] and not r["season_over"] and r["waivers"] == []

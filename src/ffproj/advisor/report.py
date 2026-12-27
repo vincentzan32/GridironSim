@@ -11,9 +11,11 @@ def advise(ctx: AdvisorContext, include_trades: bool = True) -> dict:
     row = base.loc[ctx.team_id]
     league = ctx.league
     notes = list(league.notes)
-    if league.over:
-        # Nothing left to advise on. The app says so instead of showing the sections.
-        return {**_blank(ctx, row), "season_over": True, "notes": notes}
+    not_started = league.not_started(ctx.season)
+    if league.over or not_started:
+        # Nothing to advise on. The app says so instead of showing the sections.
+        return {**_blank(ctx, row), "season_over": league.over, "not_started": not_started,
+                "notes": notes}
     if not league.trades_open:
         notes.append(f"The trade deadline (week {league.trade_deadline}) has passed, so the "
                      "platform won't process trades this season. Trade ideas are shown for "
@@ -47,6 +49,7 @@ def _blank(ctx: AdvisorContext, row) -> dict:
     return {
         "team": {"team_id": me.team_id, "name": me.name, "owner": me.owner or me.name},
         "season": ctx.season, "week": ctx.next_week, "weeks": ctx.weeks, "season_over": False,
+        "not_started": False,
         "n_sims": ctx.n_sims, "seed": ctx.seed,
         "odds": {"playoff_prob": _f(row["playoff_prob"]),
                  "champion_prob": _f(row["champion_prob"]),
