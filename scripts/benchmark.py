@@ -3,8 +3,10 @@
 For each season the model is trained only on the seasons before it, then scored on exactly
 the player-games all three sources projected, with the same scoring rules.
 
-Writes reports/benchmark.md and model_artifacts/backtest.parquet (our blended projections for
-the last two seasons, shown on the site for weeks before it was live).
+Writes reports/benchmark.md, model_artifacts/backtest.parquet (our blended projections for
+the last two seasons, shown on the site for weeks before it was live) and
+frontend/src/calibration.json (whether our start/sit percentages come true, for the Accuracy
+page).
 
 Usage (needs an ingested database and scripts/build_features.py):
     python scripts/benchmark.py            # ~2 min: fits run in parallel
@@ -29,6 +31,7 @@ from ffproj.ingest.sleeper_players import load_directory
 from ffproj.models import evaluate as ev
 from ffproj.models.baselines import season_avg_baseline
 from ffproj.models.blend import blend, market_wide
+from ffproj.models.pairs import CLOSE, calibration, right_calls
 from ffproj.models.train import BASE_PARAMS, OFFENSE_PARAMS, fit_model_set
 
 SEASONS = (2023, 2024, 2025, 2026)
@@ -114,10 +117,25 @@ def blended(engine: Engine, seasons: list[int] | tuple[int, ...], others: bool =
     return pd.concat([add_sources(g, market, f) for f, g in preds.groupby("fmt")])
 
 
-def report(d: pd.DataFrame) -> str:
-    d = d.assign(startable=ev.relevant_mask(d, "season_avg"))
-    d = d.dropna(subset=["sleeper", "espn"])
-    top = d[d["startable"]]
+def startable(d: pd.DataFrame) -> pd.DataFrame:
+    """The player-games everything is scored on: startable, and projected by all three."""
+    return d[ev.relevant_mask(d, "season_avg")].dropna(subset=["sleeper", "espn"])
+
+
+def start_sit_table(top: pd.DataFrame) -> pd.DataFrame:
+    """Share of close start/sit calls each source gets right, by season."""
+    cols = {"mean": "**Ours (blend)**", "sleeper": "Sleeper", "espn": "ESPN"}
+    rows = []
+    for season, g in [*top.groupby("season"), ("All", top)]:
+        r = right_calls(g, list(cols), points=Y)
+        if r["calls"]:
+            rows.append({"season": season, **{n: f"{r['right'][c]:.1%}" for c, n in cols.items()},
+                         "close calls": r["calls"]})
+    return pd.DataFrame(rows)
+
+
+def report(d: pd.DataFrame, cal: pd.DataFrame) -> str:
+    top = startable(d)
     rows = []
     for season, g in top.groupby("season"):
         for name, col in SOURCES.items():
@@ -136,6 +154,9 @@ def report(d: pd.DataFrame) -> str:
             verdict = "better" if hi < 0 else "worse" if lo > 0 else "within noise"
             lines.append(f"- vs {name}, {metric.upper()}: **{m:+.3f}** "
                          f"(95% interval {lo:+.3f} to {hi:+.3f}): {verdict}")
+    cal_text = pd.DataFrame({"we said": cal["said"].map("{:.1%}".format),
+                             "it happened": cal["did"].map("{:.1%}".format),
+                             "pairs": cal["pairs"]})
     cov = ev.coverage(recent[Y], recent["q0.10"], recent["q0.90"])
     return f"""# Our projections vs Sleeper and ESPN
 
@@ -153,6 +174,18 @@ better; higher rank correlation is better.
 {chr(10).join(lines)}
 
 The 80% ranges contain the result {cov:.1%} of the time.
+
+## Start/sit: picking the right player
+Every pair of startable players at the same position in the same week whose projections are
+within {CLOSE:.0f} points of each other: how often did the one projected higher score more?
+(Always guessing would get 50%.)
+
+{start_sit_table(top).to_markdown(index=False)}
+
+**Do our percentages come true?** The same kind of pairs, close or not, {SEASONS[0]}-{SEASONS[-1]}.
+Pairs share players, so these are far fewer independent tests than the last column suggests.
+
+{cal_text.to_markdown(index=False)}
 
 ## By position ({SHOWN[0]}-{SHOWN[1]})
 {by_pos.to_markdown(index=False)}
@@ -181,7 +214,13 @@ def main() -> None:
     args = parser.parse_args()
     d = blended(get_engine(), args.seasons, others=True)
     REPORTS_DIR.mkdir(exist_ok=True)
-    (REPORTS_DIR / "benchmark.md").write_text(report(d[d["fmt"] == "ppr"]), encoding="utf-8")
+    ppr = d[d["fmt"] == "ppr"]
+    cal = calibration(startable(ppr), points=Y)
+    (REPORTS_DIR / "benchmark.md").write_text(report(ppr, cal), encoding="utf-8")
+    seasons = sorted(int(s) for s in ppr["season"].unique())
+    (PROJECT_ROOT / "frontend" / "src" / "calibration.json").write_text(json.dumps(
+        {"seasons": seasons, "bands": cal.round(4).to_dict(orient="records")}, indent=1) + "\n",
+        encoding="utf-8")
     shown = d[d["season"].isin(SHOWN)].rename(
         columns={"fmt": "scoring", "q0.10": "q10", "q0.90": "q90"})
     shown[[*KEY, "scoring", "mean", "q10", "q90"]].round(2).to_parquet(

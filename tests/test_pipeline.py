@@ -251,6 +251,7 @@ def _market(world, season, weeks, refresh=False):
 
 
 def test_benchmark_compares_on_equal_terms(trained, capsys):
+    (trained.root / "frontend" / "src").mkdir(parents=True)
     run_script(trained, "benchmark", "--seasons", 2025, 2026,
                ProcessPoolExecutor=ThreadPoolExecutor, load_directory=lambda: None,
                load_market=lambda s, w: _market(trained, s, w),
@@ -258,6 +259,9 @@ def test_benchmark_compares_on_equal_terms(trained, capsys):
                os=SimpleNamespace(cpu_count=lambda: 4))  # one thread per fit
     text = (trained.root / "reports" / "benchmark.md").read_text(encoding="utf-8")
     assert "vs Sleeper, RMSE" in text and "Our model alone" in text
+    assert "close calls" in text and "it happened" in text
+    cal = json.loads((trained.root / "frontend/src/calibration.json").read_text())
+    assert cal["seasons"] == [2025, 2026] and all(0 <= b["did"] <= 1 for b in cal["bands"])
     shown = pd.read_parquet(trained.root / "model_artifacts" / "backtest.parquet")
     assert set(shown["scoring"]) == {"ppr", "half"} and set(shown["season"]) == {2025, 2026}
     assert (shown["q10"] <= shown["q90"]).all()

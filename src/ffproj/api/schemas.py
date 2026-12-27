@@ -116,12 +116,24 @@ class WeekErrors(SourceErrors):
     games: int
 
 
+class RightCalls(BaseModel):
+    ours: float
+    sleeper: float
+    espn: float
+
+
+class StartSitRecord(BaseModel):
+    calls: int                     # close calls: same position and week, projections within 3
+    right: RightCalls | None       # share where the higher projection scored more
+
+
 class Accuracy(BaseModel):
     season: int
     scoring: str
     games: int
     overall: SourceErrors | None
     in_range: float | None         # share of results inside our 80% range
+    start_sit: StartSitRecord
     by_position: list[PositionErrors]
     by_week: list[WeekErrors]
 
@@ -163,6 +175,17 @@ class StartSit(BaseModel):
     a_range: Range
     b_range: Range
     margin: Range
+    n_sims: int
+
+
+class StartOption(BaseModel):
+    projection: Projection
+    p_top: float                   # chance he outscores all the others
+
+
+class StartOptions(BaseModel):
+    week: int
+    players: list[StartOption]     # highest projection first
     n_sims: int
 
 
@@ -336,6 +359,7 @@ class RosterPlayer(BaseModel):
     team: str | None
     next_week_mean: float | None
     out_this_week: bool
+    game: str | None = None        # "live" or "final" once this week's game has started
 
 
 class LeagueTeam(BaseModel):

@@ -27,7 +27,8 @@ scoring.
   Each pick's advice comes from simulating the rest of the draft in your browser. The board
   is rebuilt from each new season's draft positions, so it carries on year after year.
   Paste a Sleeper draft's link and every pick fills in by itself.
-- **Start/sit:** the probability that player A outscores player B, from 10,000 simulated games.
+- **Start/sit:** the probability that player A outscores player B, from 10,000 simulated games,
+  or up to five players ranked for one spot.
 - **Trade evaluator:** simulated rest-of-season points and playoff odds for both teams,
   before vs. after a trade.
 - **Playoff and championship odds:** simulates the rest of the league's schedule and its
@@ -71,6 +72,17 @@ season's model is trained only on earlier seasons, and all sources are scored on
 - **Our model alone doesn't beat them.** It roughly ties the sites, and trails both in 2026.
   The gain comes from averaging three forecasts whose errors differ, and two of those are
   the sites' own.
+- **It also picks starters better.** When two startable players at a position are projected
+  within 3 points of each other, the one the app projects higher outscored the other 55.9% of
+  the time, against 55.0% for both sites (2023–26; best in three of the four seasons, with
+  ESPN just ahead in 2024).
+- **The percentages come true.** Calls the app gave 70–75% were right 72% of the time, and every
+  other band from 50% to 90%+ was within about a point:
+
+  | We said | 52% | 57% | 62% | 67% | 72% | 77% | 82% | 87% | 93% |
+  |---|---|---|---|---|---|---|---|---|---|
+  | It happened | 53% | 57% | 62% | 67% | 72% | 78% | 83% | 87% | 94% |
+
 - The features were chosen while looking at these seasons, so none of them is a pure test.
 - Full report: [`reports/benchmark.md`](reports/benchmark.md), from `scripts/benchmark.py`.
 

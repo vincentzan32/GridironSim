@@ -27,6 +27,7 @@ from ffproj.ingest.league import (
 )
 from ffproj.ingest.sleeper_players import load_directory
 from ffproj.models.book import load_book
+from ffproj.models.pairs import right_calls
 from ffproj.simulate.engine import QCOLS
 from ffproj.simulate.live import lock_started
 from ffproj.simulate.season import season_review
@@ -177,12 +178,11 @@ class Service:
                       left: dict[str, float] | None = None) -> dict:
         """`left` is games_left for that week, to mark games that have started: the numbers
         shown are still the ones from before kickoff."""
-        share = (left or {}).get(row.get("team"), 1)
         return {
             "player_id": pid, "name": row.get("player_name"), "position": row["position"],
             "team": row.get("team"), "opponent": row.get("opponent"),
             "injury": row.get("injury") or None,
-            "game": None if share == 1 else "live" if share else "final",
+            "game": game_state(row.get("team"), left),
             "season": season, "week": week, "mean": round(float(row["mean"]), 2),
             "quantiles": {c[1:]: round(float(row[c]), 2) for c in QCOLS},
         }
@@ -542,6 +542,12 @@ select player_id, week, ours, low, high, sleeper, espn from (
     from market_projections where season = :s group by player_id, week
 ) m using (player_id, week) where true"""
 
+def game_state(team: str | None, left: dict[str, float] | None) -> str | None:
+    """"live" or "final" once a team's game this week has started (`left` is games_left)."""
+    share = (left or {}).get(team, 1)
+    return None if share == 1 else "live" if share else "final"
+
+
 ACCURACY_SOURCES = ("ours", "sleeper", "espn")
 MIN_PROJECTED = 8.0  # "startable": the three sources' average projects at least this much
 
@@ -559,10 +565,11 @@ def score_sources(d: pd.DataFrame) -> dict:
 
     if d.empty:
         return {"games": 0, "overall": None, "by_position": [], "by_week": [],
-                "in_range": None}
+                "in_range": None, "start_sit": {"calls": 0, "right": None}}
     return {
         "games": len(d), "overall": errors(d),
         "in_range": round(float(d["points"].between(d["low"], d["high"]).mean()), 3),
+        "start_sit": right_calls(d, ACCURACY_SOURCES),
         "by_position": [{"position": p, "games": len(g), **errors(g)}
                         for p, g in d.groupby("position")],
         "by_week": [{"week": int(w), "games": len(g), **errors(g)} for w, g in d.groupby("week")],

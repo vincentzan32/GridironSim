@@ -1,6 +1,6 @@
 # Our projections vs Sleeper and ESPN
 
-Generated 2026-12-26 by `scripts/benchmark.py`. Full PPR.
+Generated 2026-12-27 by `scripts/benchmark.py`. Full PPR.
 
 **How it's scored.** For each season the model is trained only on the seasons before it.
 Every source is scored on the same player-games (the ones all three projected), limited to
@@ -34,6 +34,34 @@ better; higher rank correlation is better.
 - vs ESPN, MAE: **-0.071** (95% interval -0.097 to -0.045): better
 
 The 80% ranges contain the result 79.4% of the time.
+
+## Start/sit: picking the right player
+Every pair of startable players at the same position in the same week whose projections are
+within 3 points of each other: how often did the one projected higher score more?
+(Always guessing would get 50%.)
+
+| season   | **Ours (blend)**   | Sleeper   | ESPN   |   close calls |
+|:---------|:-------------------|:----------|:-------|--------------:|
+| 2023     | 55.6%              | 54.5%     | 54.4%  |         15804 |
+| 2024     | 55.9%              | 55.0%     | 56.0%  |         16737 |
+| 2025     | 55.9%              | 55.5%     | 54.6%  |         15580 |
+| 2026     | 56.1%              | 55.3%     | 54.7%  |         11954 |
+| All      | 55.9%              | 55.0%     | 55.0%  |         60075 |
+
+**Do our percentages come true?** The same kind of pairs, close or not, 2023-2026.
+Pairs share players, so these are far fewer independent tests than the last column suggests.
+
+| we said   | it happened   |   pairs |
+|:----------|:--------------|--------:|
+| 52.5%     | 53.0%         |   27373 |
+| 57.4%     | 57.1%         |   25638 |
+| 62.4%     | 62.2%         |   22944 |
+| 67.4%     | 67.2%         |   19043 |
+| 72.4%     | 72.1%         |   14813 |
+| 77.4%     | 77.5%         |   10730 |
+| 82.3%     | 83.3%         |    7493 |
+| 87.3%     | 87.1%         |    4435 |
+| 92.8%     | 93.6%         |    2250 |
 
 ## By position (2025-2026)
 | position   | model                                |    n |   mae |   rmse |   spearman |
