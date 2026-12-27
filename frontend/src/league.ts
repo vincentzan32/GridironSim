@@ -11,9 +11,21 @@ export interface SavedLeague {
   myTeamId: string | null
 }
 
-export const SCORING_LABEL: Record<Scoring, string> = { ppr: 'Full PPR', half: 'Half PPR', std: 'Standard' }
-/** For running text: "Projected half-PPR points". */
-export const SCORING_ADJ: Record<Scoring, string> = { ppr: 'full-PPR', half: 'half-PPR', std: 'standard-scoring' }
+const LABEL: Record<string, string> = { ppr: 'Full PPR', half: 'Half PPR', std: 'Standard' }
+const ADJ: Record<string, string> = { ppr: 'full-PPR', half: 'half-PPR', std: 'standard-scoring' }
+const parts = (s: Scoring) => s.split('~') as [string, string?]
+
+/** "Half PPR", or "Half PPR + custom rules" for a league that scores other things its own way. */
+export function scoringLabel(s: Scoring) {
+  const [base, custom] = parts(s)
+  return `${LABEL[base] ?? base}${custom ? ' + custom rules' : ''}`
+}
+
+/** For running text: "Projected half-PPR points", "Projected custom-scoring points". */
+export function scoringAdj(s: Scoring) {
+  const [base, custom] = parts(s)
+  return custom ? 'custom-scoring' : ADJ[base] ?? base
+}
 const PLATFORM_NAME: Record<string, string> = { sleeper: 'Sleeper', espn: 'ESPN', demo: 'Demo' }
 export const platformName = (p: string | undefined) => (p ? PLATFORM_NAME[p] ?? p : '')
 

@@ -27,6 +27,23 @@ class Projection(BaseModel):
     quantiles: dict[str, float]  # "0.05" ... "0.95"
 
 
+class RestPlayer(BaseModel):
+    player_id: str
+    name: str | None
+    position: str
+    team: str | None
+    injury: str | None = None
+    total: float
+    per_game: float
+    weeks: list[float | None]  # one per week in RestOfSeason.weeks; None = nothing to play
+
+
+class RestOfSeason(BaseModel):
+    season: int
+    weeks: list[int]
+    players: list[RestPlayer]
+
+
 class GamePoints(BaseModel):
     season: int
     week: int

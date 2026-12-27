@@ -133,17 +133,18 @@ def test_sleeper_conversion():
     assert lg.scoring_format == "half" and lg.notes == []
 
 
-def test_sleeper_scoring_notes_for_what_the_format_misses():
+def test_sleeper_custom_rules_go_into_the_format():
     from ffproj.ingest.league import league_from_sleeper
 
     players = PLAYERS.assign(sleeper_id=["4984", "7547", "9509", "17", "DET"])
     league = {"name": "6pt", "season": "2026", "settings": {"playoff_week_start": 15},
               "roster_positions": ["QB"],
-              "scoring_settings": {"rec": 0.0, "pass_td": 6.0, "bonus_rec_te": 0.5}}
+              "scoring_settings": {"rec": 0.0, "pass_td": 6.0, "bonus_rec_te": 0.5,
+                                   "rec_fd": 1.0, "xpmiss": -2.0}}
     lg, _ = league_from_sleeper(league, [], [], {}, 14, players)
-    assert lg.scoring_format == "std"
-    assert lg.notes == ["Passing TDs: your league scores 6, projections assume 4.",
-                        "TE premium (+0.5 per TE reception) isn't in the projections."]
+    assert lg.scoring_format == "std~bonus_rec_te:0.5,pass_td:2"
+    # First downs and kicker rules can't be: each gets a note.
+    assert len(lg.notes) == 2 and "first downs" in lg.notes[0] and "kickers" in lg.notes[1]
 
 
 def test_espn_scoring_and_owner():
@@ -151,13 +152,12 @@ def test_espn_scoring_and_owner():
     espn.teams[0].owners = [{"id": "{ABC}", "displayName": "vz"}]
     espn.teams[1].owners = [{"id": "{DEF}", "firstName": "Bo", "lastName": "Ng"}]
     espn.settings.scoring_format = [{"id": 53, "points": 0.5}, {"id": 4, "points": 6},
-                                    {"id": 20, "points": -2}]
+                                    {"id": 20, "points": -2}, {"id": 213, "points": 0.5}]
     league, _ = league_from_espn(espn, PLAYERS, 2026)
     assert (league.team("1").owner, league.team("1").owner_id) == ("vz", "{ABC}")
     assert league.team("2").owner == "Bo Ng"
-    assert league.scoring_format == "half"
-    assert league.notes == ["Passing TDs: your league scores 6, projections assume 4.",
-                            "Interceptions: your league scores -2, projections assume -1."]
+    assert league.scoring_format == "half~pass_int:-1,pass_td:2"
+    assert len(league.notes) == 1 and "first downs" in league.notes[0]
     # Scoring items without receptions mean 0 per catch; no items at all means unknown.
     espn.settings.scoring_format = [{"id": 4, "points": 4}]
     assert league_from_espn(espn, PLAYERS, 2026)[0].scoring_format == "std"

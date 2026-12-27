@@ -1,17 +1,18 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { RangeAxis, RangeBar, RangeKey } from '../components/charts'
 import { OwnerFilterSelect, OwnerTag } from '../components/owners'
 import { ErrorBox, GameTag, InjuryTag, Loading, PageTitle, PositionBadge, Segmented, WindTag } from '../components/ui'
 import { pts, useAsync, useCanHover, useMediaQuery, usePhone } from '../hooks'
-import { SCORING_ADJ, useLeague } from '../league'
+import { scoringAdj, useLeague } from '../league'
 import { matchesOwner, useOwners, type OwnerFilter } from '../owners'
 
 const POSITIONS = ['ALL', 'QB', 'RB', 'WR', 'TE', 'K', 'DEF'] as const
 const BAR_W = 300
 
 export default function Rankings() {
+  const [rest, setRest] = useState(false)
   const [pos, setPos] = useState<(typeof POSITIONS)[number]>('ALL')
   const meta = useAsync(() => api.meta(), [])
   const [week, setWeek] = useState<number | undefined>()
@@ -21,7 +22,8 @@ export default function Rankings() {
   // Filtering by owner happens here, so fetch deeper when it's on: the top 150 overall
   // might hold only a handful of free agents.
   const limit = show === 'all' ? 150 : 500
-  const proj = useAsync(() => api.projections(week, pos === 'ALL' ? undefined : pos, limit), [week, pos, limit])
+  const position = pos === 'ALL' ? undefined : pos
+  const proj = useAsync(() => api.projections(week, position, limit), [week, position, limit])
   const weeks = useMemo(() => {
     const first = meta.data?.next_week ?? 0
     return first ? Array.from({ length: 19 - first }, (_, i) => first + i) : []
@@ -39,22 +41,29 @@ export default function Rankings() {
   const bars = useMediaQuery('(min-width: 1024px)')
   const canHover = useCanHover()
 
+  const controls = (
+    <>
+      <Segmented label="Position" options={POSITIONS} value={pos} onChange={setPos} />
+      <OwnerFilterSelect owners={owners} value={show} onChange={setShow} />
+      <select className="input text-sm font-medium" value={rest ? 'rest' : shownWeek ?? ''} aria-label="Week"
+        onChange={(e) => {
+          setRest(e.target.value === 'rest')
+          if (e.target.value !== 'rest') setWeek(Number(e.target.value))
+        }}>
+        {weeks.map((w) => <option key={w} value={w}>Week {w}</option>)}
+        {weeks.length > 1 && <option value="rest">Rest of season</option>}
+      </select>
+    </>
+  )
+  if (rest) return <RestOfSeason position={position} limit={limit} show={show} controls={controls} />
+
   return (
     <div>
       <PageTitle
         eyebrow={meta.data ? `${meta.data.season} season` : undefined}
         title={shownWeek ? `Week ${shownWeek} projections` : 'Weekly projections'}
-        sub={`Projected ${SCORING_ADJ[scoring]} points with the range of likely outcomes.${bars ? ` ${canHover ? 'Hover' : 'Tap'} a bar for details.` : ''}`}
-        actions={
-          <>
-            <Segmented label="Position" options={POSITIONS} value={pos} onChange={setPos} />
-            <OwnerFilterSelect owners={owners} value={show} onChange={setShow} />
-            <select className="input text-sm font-medium" value={shownWeek ?? ''} aria-label="Week"
-              onChange={(e) => setWeek(Number(e.target.value))}>
-              {weeks.map((w) => <option key={w} value={w}>Week {w}</option>)}
-            </select>
-          </>
-        } />
+        sub={`Projected ${scoringAdj(scoring)} points with the range of likely outcomes.${bars ? ` ${canHover ? 'Hover' : 'Tap'} a bar for details.` : ''}`}
+        actions={controls} />
       {proj.error && <ErrorBox error={proj.error} />}
       {!proj.data && !proj.error && <Loading label="Loading projections…" rows={10} />}
       {proj.data && (
@@ -119,6 +128,72 @@ export default function Rankings() {
                 ))}
                 {rows.length === 0 && (
                   <tr><td colSpan={7} className="muted px-5 py-8 text-center text-sm">No projected players match this filter.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Points added up over the games left: who to pick up or trade for, not who to start. */
+function RestOfSeason({ position, limit, show, controls }: {
+  position?: string; limit: number; show: OwnerFilter; controls: ReactNode
+}) {
+  const { data, error, loading } = useAsync(() => api.restOfSeason(position, limit), [position, limit])
+  const owners = useOwners().data
+  const { scoring } = useLeague()
+  const phone = usePhone()
+  const rows = (data?.players ?? []).filter((r) => matchesOwner(owners, r.player_id, show)).slice(0, 150)
+  // Early in the season there are too many weeks for columns; the average still shows.
+  const weekly = !phone && data != null && data.weeks.length <= 6
+  const last = data?.weeks.at(-1)
+  return (
+    <div>
+      <PageTitle eyebrow={data ? `${data.season} season` : undefined} title="Rest of season"
+        sub={`Projected ${scoringAdj(scoring)} points added up over the games left${last ? ` through week ${last}` : ''}. Games already started don't count.`}
+        actions={controls} />
+      {error && <ErrorBox error={error} />}
+      {!data && !error && <Loading label="Loading projections…" rows={10} />}
+      {data && (
+        <div className="card overflow-hidden transition-opacity" style={{ opacity: loading ? 0.55 : 1 }}>
+          <div className="overflow-x-auto sm:max-h-[70vh] sm:overflow-auto">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th className="w-12 py-2.5 pr-2 pl-5">#</th>
+                  <th className="px-2 py-2.5">Player</th>
+                  {owners && !phone && <th className="px-2 py-2.5">Manager</th>}
+                  {weekly && data.weeks.map((w) => <th key={w} className="px-2 py-2.5 text-right">Wk {w}</th>)}
+                  <th className="px-2 py-2.5 text-right">Per game</th>
+                  <th className="py-2.5 pr-5 pl-2 text-right">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r, i) => (
+                  <tr key={r.player_id}>
+                    <td className="faint tabular py-2 pr-2 pl-5 text-xs font-semibold">{i + 1}</td>
+                    <td className="px-2 py-2">
+                      <span className="flex items-center gap-2.5">
+                        <PositionBadge pos={r.position} />
+                        <span className="min-w-0">
+                          <Link to={`/player/${r.player_id}`} className="font-semibold hover:text-[var(--accent)]">{r.name}</Link> <InjuryTag status={r.injury} /> <span className="faint text-xs font-medium">{r.team}</span>
+                          {phone && owners && <span className="mt-0.5 block"><OwnerTag owners={owners} playerId={r.player_id} /></span>}
+                        </span>
+                      </span>
+                    </td>
+                    {owners && !phone && <td className="px-2 py-2"><OwnerTag owners={owners} playerId={r.player_id} /></td>}
+                    {weekly && r.weeks.map((p, j) => (
+                      <td key={data.weeks[j]} className="muted tabular px-2 py-2 text-right text-sm">{p == null ? '–' : pts(p)}</td>
+                    ))}
+                    <td className="muted tabular px-2 py-2 text-right text-sm">{pts(r.per_game)}</td>
+                    <td className="tabular py-2 pr-5 pl-2 text-right text-[15px] font-bold">{pts(r.total)}</td>
+                  </tr>
+                ))}
+                {rows.length === 0 && (
+                  <tr><td colSpan={12} className="muted px-5 py-8 text-center text-sm">No projected players match this filter.</td></tr>
                 )}
               </tbody>
             </table>

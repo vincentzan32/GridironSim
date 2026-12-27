@@ -1,15 +1,17 @@
 """FastAPI app. Run locally: uvicorn ffproj.api.main:app --reload"""
 
 import os
+from typing import Annotated
 
 import numpy as np
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import AfterValidator
 
 from ffproj.advisor import llm
 from ffproj.api import ratelimit, schemas
 from ffproj.api.service import NoProjections, Service, UnknownTeam, game_state
-from ffproj.config import FORMAT_LABELS
+from ffproj.custom import check_format, describe
 from ffproj.db.session import get_engine
 from ffproj.ingest.league import (
     LeagueError,
@@ -49,9 +51,10 @@ def _not_found(e: Exception):
 
 # ?league=sleeper:<id> | espn:<id> | demo on every league endpoint; omitted = the site's own.
 LEAGUE_Q = Query(None, alias="league", max_length=40, description=schemas.LEAGUE_KEY_DOC)
-# ?scoring=ppr | half | std on player endpoints (a league's own endpoints use its format).
-SCORING_Q = Query(None, pattern="^(ppr|half|std)$",
-                  description="Scoring format: ppr, half or std (default ppr)")
+# ?scoring= on player endpoints (a league's own endpoints use its format).
+Scoring = Annotated[str | None, Query(max_length=400, description=(
+    "Scoring format: ppr, half or std (default ppr), plus any rules that differ from it, "
+    "like ppr~pass_td:2,bonus_rec_te:0.5 (see custom.py)")), AfterValidator(check_format)]
 
 
 def _league_or_503(svc: Service, key: str | None, request: Request):
@@ -109,7 +112,7 @@ def meta(svc: Service = Depends(get_service)):
 
 @router.get("/players/search", response_model=list[schemas.PlayerHit], dependencies=EDGE)
 def search_players(q: str = Query(min_length=2), week: int | None = None,
-                   scoring: str | None = SCORING_Q, svc: Service = Depends(get_service)):
+                   scoring: Scoring = None, svc: Service = Depends(get_service)):
     """Search by any part of a name (case/punctuation-insensitive). `week` limits results to
     players with a projection that week."""
     return svc.search(q, week=week, scoring=scoring)
@@ -117,7 +120,7 @@ def search_players(q: str = Query(min_length=2), week: int | None = None,
 
 @router.get("/projections", response_model=list[schemas.Projection], dependencies=EDGE)
 def projections(week: int | None = None, position: str | None = None,
-                limit: int = Query(100, ge=1, le=500), scoring: str | None = SCORING_Q,
+                limit: int = Query(100, ge=1, le=500), scoring: Scoring = None,
                 svc: Service = Depends(get_service)):
     try:
         season, w, proj = svc.week_or_next(week, scoring)
@@ -130,10 +133,20 @@ def projections(week: int | None = None, position: str | None = None,
     return [svc.to_projection(pid, r, season, w, left) for pid, r in proj.iterrows()]
 
 
+@router.get("/projections/rest", response_model=schemas.RestOfSeason, dependencies=EDGE)
+def rest_of_season(position: str | None = None, limit: int = Query(150, ge=1, le=500),
+                   scoring: Scoring = None, svc: Service = Depends(get_service)):
+    """Players ranked by projected points over the games left through week 17."""
+    try:
+        return svc.rest_of_season(position, limit, scoring)
+    except LookupError as e:
+        _not_found(e)
+
+
 @router.get("/players/{player_id}/projection", response_model=schemas.PlayerDetail,
             dependencies=EDGE)
 def player_projection(player_id: str, week: int | None = None,
-                      scoring: str | None = SCORING_Q, svc: Service = Depends(get_service)):
+                      scoring: Scoring = None, svc: Service = Depends(get_service)):
     try:
         season, w, proj = svc.week_or_next(week, scoring)
     except LookupError as e:
@@ -153,7 +166,7 @@ def player_projection(player_id: str, week: int | None = None,
 
 @router.get("/players/{player_id}/stats", response_model=schemas.PlayerStats, dependencies=EDGE)
 def player_stats(player_id: str, season: int | None = Query(None, ge=2018, le=2100),
-                 scoring: str | None = SCORING_Q, svc: Service = Depends(get_service)):
+                 scoring: Scoring = None, svc: Service = Depends(get_service)):
     """A player's season totals, and one season's game log with what we, Sleeper and ESPN
     projected for each game."""
     seasons = svc.seasons_played(player_id, scoring)
@@ -166,7 +179,7 @@ def player_stats(player_id: str, season: int | None = Query(None, ge=2018, le=21
 
 @router.get("/accuracy", response_model=schemas.Accuracy, dependencies=EDGE)
 def accuracy(season: int | None = Query(None, ge=2018, le=2100),
-             scoring: str | None = SCORING_Q, svc: Service = Depends(get_service)):
+             scoring: Scoring = None, svc: Service = Depends(get_service)):
     """Our projections against Sleeper's and ESPN's, on the same games."""
     season = season or svc.latest_played()
     if season is None:
@@ -175,7 +188,7 @@ def accuracy(season: int | None = Query(None, ge=2018, le=2100),
 
 
 @router.get("/draft/board", response_model=schemas.DraftBoard, dependencies=EDGE)
-def draft_board(scoring: str | None = SCORING_Q, svc: Service = Depends(get_service)):
+def draft_board(scoring: Scoring = None, svc: Service = Depends(get_service)):
     """Players for next season's draft, with ADP and projected points. The draft room itself
     (computer drafters, advice) runs in the browser."""
     try:
@@ -187,7 +200,7 @@ def draft_board(scoring: str | None = SCORING_Q, svc: Service = Depends(get_serv
 @router.get("/startsit", response_model=schemas.StartSit)
 def start_sit(a: str, b: str, week: int | None = None,
               n_sims: int = Query(sim.DEFAULT_SIMS, ge=500, le=50000),
-              scoring: str | None = SCORING_Q, svc: Service = Depends(get_service)):
+              scoring: Scoring = None, svc: Service = Depends(get_service)):
     try:
         season, w, proj = svc.week_or_next(week, scoring)
     except LookupError as e:
@@ -207,7 +220,7 @@ def start_sit(a: str, b: str, week: int | None = None,
 def start_options(players: list[str] = Query(min_length=2, max_length=6),
                   week: int | None = None,
                   n_sims: int = Query(sim.DEFAULT_SIMS, ge=500, le=50000),
-                  scoring: str | None = SCORING_Q, svc: Service = Depends(get_service)):
+                  scoring: Scoring = None, svc: Service = Depends(get_service)):
     """Several players for one spot, highest projection first. Expected points decide who to
     start (as in every lineup here); `p_top` says how often he'd have been the best choice."""
     try:
@@ -255,7 +268,7 @@ def league_info(request: Request, league_key: str | None = LEAGUE_Q,
                       "roster": roster})
     return {"key": league.key or default_league_key() or "", "platform": platform_of(league.key),
             "scoring_format": league.scoring_format,
-            "scoring_label": FORMAT_LABELS[league.scoring_format],
+            "scoring_label": describe(league.scoring_format),
             "name": league.name, "season": league.season, "current_week": league.current_week,
             "regular_season_weeks": league.regular_season_weeks,
             "playoff_teams": league.playoff_teams, "slots": league.slots, "teams": teams,

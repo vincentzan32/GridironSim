@@ -26,9 +26,8 @@ default.
 **Scoring: one model set per format, not per league.**
 - Formats: full PPR (1 point per reception), half PPR (0.5) and standard (0). Together
   they cover the large majority of leagues.
-- Each league uses the format closest to its reception scoring. Every other difference
-  from that format (6-point passing TDs, TE premium, −2 interceptions) is listed as a note
-  in the UI, the same way scoring drift was reported before.
+- Each league uses the format closest to its reception scoring, then adjusts for its other
+  rules (6-point passing TDs, TE premium, −2 interceptions): see *Custom rules* below.
 - Alternatives considered:
   - *Warn only:* cheap, but pass-catchers would be overvalued in half-PPR and standard
     leagues, skewing start/sit and trade numbers.
@@ -42,6 +41,33 @@ default.
   Features, training targets, models and projections are built per format from that.
   Kickers and defenses don't catch passes, so their model is shared across formats.
 
+**Custom rules: adjust the nearest format.** A league's differences are part of its scoring
+format, written like `ppr~bonus_rec_te:0.5,pass_td:2`, so everything that takes a format
+(projections, past results, accuracy, simulations, the draft board) handles them.
+- A projection moves by (points the league adds per stat) × (how many of that stat Sleeper
+  and ESPN project for him, averaged).
+- Rules that add points also stretch the range in proportion, since those points come in the
+  same big games that make a player's ceiling. Rules that take points away only shift it.
+- On the draft board, a position's points change by what the rules were worth to it over the
+  last three seasons.
+- Checked on 2025–26 games (players projected for 6 or more points), scored under each set
+  of rules. "Before" ignores the rule, as the app used to:
+
+  | Rule | Average miss, before → after | RMSE, before → after | Results inside the 80% range |
+  |---|---|---|---|
+  | 6-point passing TDs | −2.2 → +0.6 | 9.66 → 9.32 | 64% → 72% |
+  | 6-point TDs, −2 interceptions | −1.5 → +0.6 | 9.70 → 9.50 | 63% → 71% |
+  | −2 interceptions | +1.3 → +0.6 | 7.80 → 7.75 | 73% → 74% |
+  | TE premium +0.5 | −1.9 → 0.0 | 7.45 → 7.20 | 75% → 81% |
+  | TE premium +1 | −3.7 → +0.1 | 8.97 → 8.13 | 69% → 82% |
+  | 0.25 per carry (RB) | −2.8 → +0.4 | 8.48 → 7.92 | 78% → 86% |
+  | 0.1 per completion | −1.3 → +0.7 | 8.02 → 7.84 | 73% → 79% |
+
+  Quarterbacks' ranges hold 76% under normal scoring, so with 6-point TDs they're still a
+  bit too narrow. The stretch rule was picked on 2024–25 games, so 2025 isn't a clean test.
+- Not covered: first downs (Sleeper's projected first downs are just yards ÷ 10), bonuses for
+  long plays or big games, and custom kicker or defense scoring. Those get a note.
+
 **No accounts.** The browser remembers the chosen league and team (`localStorage`), and
 every request names its league (`?league=sleeper:123…`). The server stays stateless.
 
@@ -51,7 +77,7 @@ every request names its league (`?league=sleeper:123…`). The server stays stat
 - **API:**
   - League endpoints (`/league`, `/league/owners`, `/league/playoff-odds`,
     `/trade/evaluate`, `/advisor/*`) take `league=`.
-  - Projection endpoints take `scoring=` (`ppr`, `half` or `std`).
+  - Projection endpoints take `scoring=` (`ppr`, `half` or `std`, plus custom rules).
   - `GET /connect/sleeper/{username}` lists a user's leagues for the season.
   - To check a league before connecting it, the UI loads `GET /league/owners?league=<key>`:
     it fails the way the league would (404, 403 for a private ESPN league) and returns the

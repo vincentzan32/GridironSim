@@ -5,7 +5,7 @@ import { PlayerStats } from '../components/PlayerStats'
 import { OwnerTag } from '../components/owners'
 import { EmptyState, ErrorBox, GameTag, Icon, InjuryTag, Loading, PageTitle, PlayerSearch, PositionBadge, StatTile, WindTag } from '../components/ui'
 import { pts, useAsync, useWidth } from '../hooks'
-import { SCORING_LABEL, useLeague } from '../league'
+import { scoringLabel, useLeague } from '../league'
 import { useOwners } from '../owners'
 
 export default function Player() {
@@ -75,7 +75,7 @@ export default function Player() {
             </section>
             <section className="card p-5 sm:p-6 lg:col-span-2">
               <h2 className="font-semibold">Recent games</h2>
-              <p className="muted mb-3 text-xs">{SCORING_LABEL[scoring]} points, last {recent.length} games played</p>
+              <p className="muted mb-3 text-xs">{scoringLabel(scoring)} points, last {recent.length} games played</p>
               {recent.length
                 ? <div ref={gamesRef}>{gamesW > 0 && <GamesChart games={recent} width={Math.min(420, gamesW)} />}</div>
                 : <p className="muted text-sm">No games yet.</p>}

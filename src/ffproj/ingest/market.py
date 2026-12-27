@@ -5,7 +5,8 @@ score it with our own rules, so every source is compared on the same scoring (ES
 takes 2 points for an interception, this league takes 1).
 
 Output: one row per (player_id, season, week, source) with `points` in full PPR and
-`receptions`, from which half-PPR and standard follow (points - 0.5 or 1 per reception).
+`receptions`, from which half-PPR and standard follow (points - 0.5 or 1 per reception), and
+`stats`, the stat line itself, for leagues with rules of their own (custom.py).
 """
 
 import json
@@ -14,9 +15,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pandas as pd
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, bindparam, text
+from sqlalchemy.types import JSON
 
 from ffproj.config import LEAGUE_SCORING, RAW_DIR, ScoringRules
+from ffproj.custom import RULES
 from ffproj.db.models import MarketProjection
 from ffproj.db.upsert import upsert_df
 
@@ -26,7 +29,8 @@ SOURCES = ("sleeper", "espn")
 SLEEPER_URL = "https://api.sleeper.com/projections/nfl/{season}/{week}"
 ESPN_URL = ("https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}"
             "/segments/0/leaguedefaults/3")
-COLUMNS = ["source", "source_id", "position", "team", "season", "week", "points", "receptions"]
+COLUMNS = ["source", "source_id", "position", "team", "season", "week", "points", "receptions",
+           "stats"]
 
 # ScoringRules field -> each site's name for the stat.
 SLEEPER_STATS = {
@@ -50,6 +54,12 @@ def score(stats: dict, names: dict[str, str], rules: ScoringRules = LEAGUE_SCORI
     return sum(getattr(rules, field) * float(stats.get(key) or 0) for field, key in names.items())
 
 
+def stat_line(stats: dict, names: dict[str, str]) -> str:
+    """The projected stats a league could score, as JSON. names: our name -> the site's."""
+    line = {k: round(float(stats.get(n) or 0), 3) for k, n in names.items()}
+    return json.dumps({k: v for k, v in line.items() if v})
+
+
 def parse_sleeper(raw: list[dict], season: int, week: int) -> pd.DataFrame:
     """Rows from a Sleeper projections response. Players without a projection are dropped
     (Sleeper lists everyone; the ones it doesn't expect to play have no points)."""
@@ -59,13 +69,13 @@ def parse_sleeper(raw: list[dict], season: int, week: int) -> pd.DataFrame:
         if "pts_ppr" not in stats and "pts_std" not in stats:
             continue
         if pos in OFFENSE:
-            points = score(stats, SLEEPER_STATS)
+            points, line = score(stats, SLEEPER_STATS), stat_line(stats, {k: k for k in RULES})
         elif pos in ("K", "DEF"):  # their scoring is Sleeper's default already
-            points = float(stats.get("pts_std") or stats.get("pts_ppr") or 0)
+            points, line = float(stats.get("pts_std") or stats.get("pts_ppr") or 0), "{}"
         else:
             continue
         rows.append(("sleeper", str(r["player_id"]), pos, r.get("team"), season, week,
-                     points, float(stats.get("rec") or 0)))
+                     points, float(stats.get("rec") or 0), line))
     return pd.DataFrame(rows, columns=COLUMNS)
 
 
@@ -82,10 +92,14 @@ def parse_espn(raw: dict, season: int, week: int) -> pd.DataFrame:
             if (s.get("statSourceId"), s.get("statSplitTypeId"), s.get("scoringPeriodId"),
                     s.get("seasonId")) != (1, 1, week, season):
                 continue
-            points = score(s.get("stats") or {}, ESPN_STATS)
+            stats = s.get("stats") or {}
+            points = score(stats, ESPN_STATS)
             if points:
+                names = {k: espn for k, (_, espn, *_) in RULES.items() if espn}
+                if pos != "QB":
+                    names[f"bonus_rec_{pos.lower()}"] = ESPN_STATS["receptions"]
                 rows.append(("espn", str(p["id"]), pos, None, season, week, points,
-                             float((s.get("stats") or {}).get("53") or 0)))
+                             float(stats.get("53") or 0), stat_line(stats, names)))
     return pd.DataFrame(rows, columns=COLUMNS)
 
 
@@ -126,7 +140,9 @@ def load_market(season: int, weeks: list[int], refresh: bool = False,
     for source in SOURCES:
         for week in weeks:
             path = cache_dir / f"{source}_{season}_{week:02d}.parquet"
-            if refresh or not path.exists():
+            # Files from before we kept stat lines are fetched again.
+            fresh = path.exists() and "stats" in pd.read_parquet(path).columns
+            if refresh or not fresh:
                 try:
                     df = PARSE[source](fetch[source](season, week), season, week)
                 except Exception as e:
@@ -161,7 +177,8 @@ def match_players(market: pd.DataFrame, players: pd.DataFrame,
     out.loc[dst, "player_id"] = out.loc[dst, "source_id"].replace({"LAR": "LA"})
     out = out[out["player_id"].notna()]
     return out.drop_duplicates(["player_id", "season", "week", "source"])[
-        ["player_id", "season", "week", "source", "points", "receptions"]].reset_index(drop=True)
+        ["player_id", "season", "week", "source", "points", "receptions", "stats"]
+    ].reset_index(drop=True)
 
 
 def sync_market(engine: Engine, season: int, first_week: int, last_week: int = 18,
@@ -179,5 +196,39 @@ def sync_market(engine: Engine, season: int, first_week: int, last_week: int = 1
               load(season, past), load(season - 1, old)]
     rows = pd.concat([f for f in frames if not f.empty] or [pd.DataFrame(columns=COLUMNS)],
                      ignore_index=True)
-    return upsert_df(engine, MarketProjection.__table__, match_players(rows, players, directory),
-                     ["player_id", "season", "week", "source"])
+    rows = _with_stats(match_players(rows, players, directory))
+    n = upsert_df(engine, MarketProjection.__table__, rows,
+                  ["player_id", "season", "week", "source"])
+    add_missing_stats(engine, season, first_week, players, directory, load)
+    return n
+
+
+def _with_stats(rows: pd.DataFrame) -> pd.DataFrame:
+    """The stat lines as dicts, for the JSON column."""
+    return rows.assign(stats=pd.Series(
+        [json.loads(s) if isinstance(s, str) else None for s in rows["stats"]],
+        index=rows.index, dtype=object))
+
+
+def add_missing_stats(engine: Engine, season: int, first_week: int, players: pd.DataFrame,
+                      directory: pd.DataFrame | None, load: Callable) -> None:
+    """Fill in the stat lines of finished weeks stored before we kept them. The points
+    stay as they are."""
+    with engine.connect() as conn:
+        bare = conn.execute(text(
+            "select season, week from market_projections where season = :l or "
+            "(season = :s and week < :w) group by season, week having count(stats) = 0"),
+            {"s": season, "l": season - 1, "w": first_week}).all()
+    frames = [load(s, [w]) for s, w in bare]
+    if not frames:
+        return
+    rows = _with_stats(match_players(pd.concat(frames, ignore_index=True), players, directory))
+    rows = rows[rows["stats"].notna()]
+    if rows.empty:
+        return
+    with engine.begin() as conn:
+        conn.execute(text(
+            "update market_projections set stats = :stats where player_id = :player_id and "
+            "season = :season and week = :week and source = :source").bindparams(
+                bindparam("stats", type_=JSON)),
+            rows[["stats", "player_id", "season", "week", "source"]].to_dict(orient="records"))

@@ -1,5 +1,7 @@
 """Other sites' projections: parsing, caching, matching players, and the blend."""
 
+import json
+
 import httpx
 import numpy as np
 import pandas as pd
@@ -89,7 +91,9 @@ def test_fetchers_ask_for_the_right_week(monkeypatch):
 
 
 def _market_rows(*rows):
-    return pd.DataFrame(rows, columns=mk.COLUMNS)
+    """Rows without a stat line get an empty one."""
+    return pd.DataFrame([r if len(r) == len(mk.COLUMNS) else (*r, "{}") for r in rows],
+                        columns=mk.COLUMNS)
 
 
 def test_players_are_matched_by_either_sites_id():
@@ -126,6 +130,42 @@ def test_sync_never_rewrites_a_finished_week(db_engine):
     now = d[d["season"] == 2026].set_index("week")["points"]
     assert now.to_dict() == {1: 10.0, 2: 10.0, 3: 10.0, 4: 20.0}
     assert mk.sync_market(db_engine, 2026, 5, last_week=4, load=loader(1.0)) == 0
+
+
+def test_stat_lines_use_the_same_names_for_both_sites():
+    d = mk.parse_sleeper(SLEEPER, 2026, 3).set_index("source_id")
+    assert json.loads(d.loc["2", "stats"]) == {"pass_td": 2.0, "pass_yd": 250.0, "pass_int": 1.0}
+    assert d.loc["DET", "stats"] == "{}"
+    espn = json.loads(mk.parse_espn(_espn(), 2026, 3)["stats"].iloc[0])
+    assert espn == {"rec": 5.0, "rec_yd": 70.0, "rec_td": 0.5, "bonus_rec_wr": 5.0}
+
+
+def test_cached_files_without_stat_lines_are_fetched_again(tmp_path):
+    fetch = {"sleeper": lambda s, w: SLEEPER, "espn": lambda s, w: _espn(s, w)}
+    old = mk.load_market(2026, [3], cache_dir=tmp_path, fetch=fetch).drop(columns="stats")
+    old.to_parquet(tmp_path / "sleeper_2026_03.parquet")
+    assert mk.load_market(2026, [3], cache_dir=tmp_path, fetch=fetch)["stats"].notna().all()
+
+
+@pytest.mark.db
+def test_sync_fills_in_missing_stat_lines_but_not_points(db_engine):
+    from ffproj.db.models import MarketProjection, Player
+    from ffproj.db.upsert import upsert_df
+    upsert_df(db_engine, Player.__table__, pd.DataFrame({
+        "gsis_id": ["p1"], "sleeper_id": ["1"], "espn_id": ["11"]}), ["gsis_id"])
+    upsert_df(db_engine, MarketProjection.__table__, pd.DataFrame({
+        "player_id": ["p1"], "season": 2026, "week": 1, "source": "sleeper", "points": 10.0,
+        "receptions": 5.0}), ["player_id", "season", "week", "source"])
+
+    def load(season, weeks, refresh=False):
+        if season != 2026:
+            return pd.DataFrame(columns=mk.COLUMNS)
+        return _market_rows(*[("sleeper", "1", "WR", "DET", season, w, 99.0, 5.0, '{"rec": 5.0}')
+                              for w in weeks])
+
+    mk.sync_market(db_engine, 2026, 2, last_week=1, load=load)
+    d = pd.read_sql("select points, stats from market_projections", db_engine)
+    assert d.to_dict("records") == [{"points": 10.0, "stats": {"rec": 5.0}}]
 
 
 # ----------------------------------------------------------------- blend

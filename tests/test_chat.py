@@ -73,12 +73,12 @@ def test_system_prompt_has_the_summary_and_ground_rules(tools):
 
 def test_system_prompt_names_the_platform_format_and_scoring_gaps(tools):
     lg = tools.ctx.league
-    lg.key, lg.scoring_format = "espn:123", "half"
-    lg.notes = ["Passing TDs: your league scores 6, projections assume 4."]
+    lg.key, lg.scoring_format = "espn:123", "half~pass_td:2"
+    lg.notes = ["First downs aren't in the projections."]
     s = chat.system_prompt(tools)
     assert "one of 4 teams in a half PPR ESPN league" in s
-    assert "Scoring: projections use this league's closest format" in s
-    assert "Passing TDs: your league scores 6" in s
+    assert "Scoring: half PPR, with passing TDs +2. The projections already count this." in s
+    assert "First downs aren't in the projections." in s
 
 
 def test_numbers_given_to_the_model_have_one_decimal(tools):

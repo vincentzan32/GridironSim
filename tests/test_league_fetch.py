@@ -58,7 +58,7 @@ def test_playoff_week_reads_this_weeks_live_points(sleeper):
     assert league.current_week == 15 and unmatched == []
     assert league.live_points == {"g1": 12.5, "g2": 9.0}
     assert [p for p in sleeper["asked"] if "matchups" in p] == ["/league/5/matchups/15"]
-    assert any("TE premium" in n for n in league.notes)
+    assert "bonus_rec_te" in league.scoring_format
 
 
 def test_a_league_from_another_season_is_treated_as_finished(sleeper):

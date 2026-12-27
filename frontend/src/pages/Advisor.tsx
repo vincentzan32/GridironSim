@@ -6,7 +6,7 @@ import {
 } from '../api'
 import { EmptyState, ErrorBox, Icon, InjuryTag, Loading, NotStarted, PageTitle, PositionBadge, SeasonOver, StatTile } from '../components/ui'
 import { pct, pts, useAsync } from '../hooks'
-import { platformName, SCORING_ADJ, useLeague } from '../league'
+import { platformName, scoringAdj, useLeague } from '../league'
 
 // ---------------------------------------------------------------- formatting
 
@@ -367,7 +367,7 @@ export default function Advisor() {
     </button>
   )
   const title = <PageTitle eyebrow="Advisor" title="What should I do this week?" actions={<>{picker}{teamId && toChat}</>}
-    sub={<>Every number comes from our {SCORING_ADJ[lg.scoring]} projections and simulating the rest of the
+    sub={<>Every number comes from our {scoringAdj(lg.scoring)} projections and simulating the rest of the
       season. Nothing is changed or sent{where && where !== 'Demo' ? ` on ${where}` : ''}.</>} />
 
   if (teams.error) return <>{title}<ErrorBox error={teams.error} /></>

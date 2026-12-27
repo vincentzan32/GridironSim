@@ -14,6 +14,7 @@ from ffproj.advisor.context import AdvisorContext
 from ffproj.advisor.llm import Provider, ToolCall, ToolSpec
 from ffproj.advisor.sim import Evaluator
 from ffproj.config import FORMAT_LABELS
+from ffproj.custom import describe, split_format
 from ffproj.ingest.league import platform_label
 from ffproj.simulate import engine as sim
 
@@ -386,11 +387,13 @@ def system_prompt(tools: AdvisorTools) -> str:
     trade_note = "" if lg.trades_open else (
         f"- Trades: the deadline (week {lg.trade_deadline}) has passed, so say so when "
         "discussing trades.\n")
-    scoring_note = "" if not lg.notes else (
-        "- Scoring: projections use this league's closest format and don't include: "
-        + " ".join(lg.notes) + " Mention it when it matters.\n")
+    base, custom = split_format(lg.scoring_format)
+    scoring_note = "" if not custom else (
+        f"- Scoring: {describe(lg.scoring_format)}. The projections already count this.\n")
+    if lg.notes:
+        scoring_note += "- " + " ".join(lg.notes) + " Mention it when it matters.\n"
     return SYSTEM.format(team=rep["team"]["name"], n_teams=len(lg.teams), week=rep["week"],
-                         scoring=FORMAT_LABELS.get(lg.scoring_format, lg.scoring_format),
+                         scoring=FORMAT_LABELS[base],
                          platform=platform_label(lg.key), scoring_note=scoring_note,
                          weeks=", ".join(map(str, rep["weeks"])),
                          playoff_weeks=", ".join(map(str, lg.playoff_weeks)) or "none",

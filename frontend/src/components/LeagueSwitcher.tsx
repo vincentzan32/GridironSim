@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { api, type ConnectLeague, type Owners, type SleeperLeagues } from '../api'
-import { parseLeagueInput, platformName, SCORING_LABEL, useLeague, type SavedLeague } from '../league'
+import { parseLeagueInput, platformName, scoringLabel, useLeague, type SavedLeague } from '../league'
 import { ErrorBox, Icon, Segmented } from './ui'
 
 /** Header button showing the active league; opens the switch / connect dialog. */
@@ -10,7 +10,7 @@ export function LeagueSwitcher({ siteLeague }: { siteLeague: string | null | und
   const [open, setOpen] = useState(false)
   const label = lg.name ?? (lg.ownersLoading ? 'Loading league…' : 'Connect a league')
   // "2026 Fantasy Full PPR" already says its format.
-  const fmt = SCORING_LABEL[lg.scoring]
+  const fmt = scoringLabel(lg.scoring)
   const showFmt = !!lg.name && !lg.name.toLowerCase().includes(fmt.toLowerCase())
   return (
     <>
@@ -66,7 +66,7 @@ function LeagueDialog({ siteLeague, onClose }: { siteLeague: string | null | und
             <div>
               <div className="font-semibold" data-testid="current-league">{lg.owners.league}</div>
               <div className="muted text-xs">
-                {platformName(lg.owners.platform)} · {SCORING_LABEL[lg.owners.scoring_format]} projections
+                {platformName(lg.owners.platform)} · {scoringLabel(lg.owners.scoring_format)} projections
                 {onSite ? ' · this site\'s league' : ''}
               </div>
             </div>
@@ -84,7 +84,7 @@ function LeagueDialog({ siteLeague, onClose }: { siteLeague: string | null | und
                   action={<button type="button" className="btn text-xs" onClick={() => { lg.useSiteLeague(); onClose() }}>Switch</button>} />
               )}
               {others.map((r) => (
-                <Row key={r.key} label={r.name} sub={`${platformName(r.platform)} · ${SCORING_LABEL[r.scoring]}`}
+                <Row key={r.key} label={r.name} sub={`${platformName(r.platform)} · ${scoringLabel(r.scoring)}`}
                   action={<>
                     <button type="button" className="btn text-xs" onClick={() => choose(r)}>Switch</button>
                     <button type="button" className="muted rounded-md p-1 hover:bg-[var(--hover)]" aria-label={`Forget ${r.name}`}
@@ -214,7 +214,7 @@ function ConnectForm({ onConnect }: { onConnect: (l: SavedLeague) => void }) {
       {found && !preview && (
         <ul className="mt-3 space-y-1.5" aria-label="Your leagues">
           {found.leagues.map((l: ConnectLeague) => (
-            <Row key={l.key} label={l.name} sub={`${l.teams} teams · ${SCORING_LABEL[l.scoring_format]} · ${l.season}`}
+            <Row key={l.key} label={l.name} sub={`${l.teams} teams · ${scoringLabel(l.scoring_format)} · ${l.season}`}
               action={<button type="button" className="btn text-xs" disabled={busy}
                 onClick={() => load(l.key, found.user.user_id)}>Choose</button>} />
           ))}
@@ -227,7 +227,7 @@ function ConnectForm({ onConnect }: { onConnect: (l: SavedLeague) => void }) {
             <div className="font-semibold">{preview.owners.league}</div>
             <div className="muted text-xs">
               {platformName(preview.owners.platform)} · {preview.owners.teams.length} teams ·{' '}
-              {SCORING_LABEL[preview.owners.scoring_format]} projections
+              {scoringLabel(preview.owners.scoring_format)} projections
             </div>
           </div>
           <TeamSelect owners={preview.owners} value={preview.team} label="Which team is yours?"

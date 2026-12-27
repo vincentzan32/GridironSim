@@ -21,10 +21,9 @@ from ffproj.config import (
     ALL_POSITIONS,
     DEFAULT_FORMAT,
     Settings,
-    format_rules,
     get_settings,
-    nearest_format,
 )
+from ffproj.custom import RULES, league_format, sleeper_notes
 from ffproj.ingest.sleeper_players import norm_name
 from ffproj.ingest.tls import certificates
 from ffproj.simulate.engine import n_rounds
@@ -94,29 +93,6 @@ def platform_label(key: str | None) -> str:
     return PLATFORM_LABELS.get(p, p or "fantasy")
 
 
-# ScoringRules field -> how a note names it.
-RULE_LABELS = {
-    "receptions": "Points per reception", "passing_tds": "Passing TDs",
-    "rushing_tds": "Rushing TDs", "receiving_tds": "Receiving TDs",
-    "passing_yards": "Points per passing yard", "rushing_yards": "Points per rushing yard",
-    "receiving_yards": "Points per receiving yard", "passing_interceptions": "Interceptions",
-    "fumbles_lost": "Fumbles lost", "passing_2pt_conversions": "Passing 2-pt conversions",
-    "rushing_2pt_conversions": "Rushing 2-pt conversions",
-    "receiving_2pt_conversions": "Receiving 2-pt conversions",
-}
-
-
-def scoring_notes(league_rules: dict[str, float], fmt: str) -> list[str]:
-    """How a league's scoring ({ScoringRules field: points}) differs from what the chosen
-    format's projections assume, one sentence each."""
-    rules = format_rules(fmt)
-    notes = []
-    for field_name, value in league_rules.items():
-        ours = getattr(rules, field_name)
-        if abs(float(value) - ours) > 1e-9:
-            notes.append(f"{RULE_LABELS.get(field_name, field_name)}: your league scores "
-                         f"{float(value):g}, projections assume {ours:g}.")
-    return notes
 
 # ESPN lineup-slot label -> our slot name. Bench / IR slots are ignored.
 ESPN_SLOT_MAP = {
@@ -127,9 +103,7 @@ ESPN_SLOT_MAP = {
 UNAVAILABLE_STATUSES = {"OUT", "INJURY_RESERVE", "SUSPENSION"}
 # ESPN team abbreviations that differ from nflverse's (used to match D/ST to a team code).
 ESPN_TEAM_CODES = {"WSH": "WAS", "LAR": "LA"}
-# ESPN scoring stat id -> our ScoringRules field, for checking a league against its format.
-ESPN_SCORING_IDS = {53: "receptions", 4: "passing_tds", 20: "passing_interceptions",
-                    25: "rushing_tds", 43: "receiving_tds"}
+ESPN_FIRST_DOWNS = {211, 212, 213}  # its scoring ids for first downs
 
 
 def build_id_map(players: pd.DataFrame) -> tuple[dict, dict]:
@@ -218,9 +192,12 @@ def league_from_espn(espn, players: pd.DataFrame, season: int) -> tuple[League, 
     # items but not 53 gives 0 per catch (standard). No items at all: we can't tell.
     items = {int(x["id"]): float(x.get("points") or 0)
              for x in getattr(s, "scoring_format", None) or [] if "id" in x}
-    league.scoring_format = nearest_format(items.get(53, 0.0)) if items else DEFAULT_FORMAT
-    league.notes = scoring_notes({f: items[i] for i, f in ESPN_SCORING_IDS.items() if i in items},
-                                 league.scoring_format)
+    league.scoring_format = league_format({
+        k: items[int(espn_id)] for k, (_, espn_id, *_) in RULES.items()
+        if espn_id and int(espn_id) in items}) if items else DEFAULT_FORMAT
+    if ESPN_FIRST_DOWNS & {i for i, points in items.items() if points}:
+        league.notes = ["Your league gives points for first downs. Those aren't in the "
+                        "projections."]
     return league, unmatched
 
 
@@ -374,14 +351,6 @@ SLEEPER_API = "https://api.sleeper.app/v1"
 # Sleeper's roster_positions labels already match our slot names; bench/IR/taxi/IDP ignored.
 SLEEPER_SLOTS = {"QB", "RB", "WR", "TE", "FLEX", "WRRB_FLEX", "REC_FLEX", "SUPER_FLEX",
                  "K", "DEF"}
-# Sleeper scoring key -> our ScoringRules field, for checking the league matches config.
-SLEEPER_SCORING_KEYS = {
-    "rec": "receptions", "pass_td": "passing_tds", "rush_td": "rushing_tds",
-    "rec_td": "receiving_tds", "pass_yd": "passing_yards", "rush_yd": "rushing_yards",
-    "rec_yd": "receiving_yards", "pass_int": "passing_interceptions",
-    "fum_lost": "fumbles_lost", "pass_2pt": "passing_2pt_conversions",
-    "rush_2pt": "rushing_2pt_conversions", "rec_2pt": "receiving_2pt_conversions",
-}
 
 
 def sleeper_playoff_rounds(league: dict) -> list[list[int]]:
@@ -566,12 +535,8 @@ def league_from_sleeper(league: dict, rosters: list[dict], users: list[dict],
         trade_deadline=None if deadline in (None, 0, 99) else int(deadline),
     )
     scoring = league.get("scoring_settings") or {}
-    lg.scoring_format = nearest_format(float(scoring.get("rec") or 0.0))
-    lg.notes = scoring_notes({f: scoring[k] for k, f in SLEEPER_SCORING_KEYS.items()
-                              if k in scoring}, lg.scoring_format)
-    if float(scoring.get("bonus_rec_te") or 0):
-        lg.notes.append(f"TE premium (+{float(scoring['bonus_rec_te']):g} per TE reception) "
-                        "isn't in the projections.")
+    lg.scoring_format = league_format(scoring)
+    lg.notes = sleeper_notes(scoring)
     return lg, unmatched
 
 
@@ -753,7 +718,6 @@ def sleeper_user_leagues(username: str, season: int | None = None) -> dict:
             "key": f"sleeper:{lg['league_id']}", "league_id": str(lg["league_id"]),
             "name": lg.get("name") or "Sleeper league", "season": int(lg.get("season") or season),
             "teams": int(lg.get("total_rosters") or 0), "status": lg.get("status"),
-            "scoring_format": nearest_format(
-                float((lg.get("scoring_settings") or {}).get("rec") or 0.0)),
+            "scoring_format": league_format(lg.get("scoring_settings") or {}),
         } for lg in leagues],
     }
