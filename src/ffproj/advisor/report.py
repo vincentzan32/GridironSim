@@ -17,9 +17,7 @@ def advise(ctx: AdvisorContext, include_trades: bool = True) -> dict:
         return {**_blank(ctx, row), "season_over": league.over, "not_started": not_started,
                 "notes": notes}
     if not league.trades_open:
-        notes.append(f"The trade deadline (week {league.trade_deadline}) has passed, so the "
-                     "platform won't process trades this season. Trade ideas are shown for "
-                     "reference only.")
+        include_trades = False  # ideas nobody can act on, and the slowest part of the report
     start_sit = lineup.start_sit(ctx, ev)
     if ctx.league.current_week in ctx.league.playoff_weeks and start_sit["opponent"] is None:
         notes.append("No title-bracket game this week: "

@@ -101,7 +101,7 @@ test('trade evaluator simulates a two-team trade', async ({ page }) => {
   await expect(teamA.locator('option')).not.toHaveCount(1)
   const evaluate = page.getByRole('button', { name: 'Evaluate trade' })
   await expect(evaluate).toBeDisabled()
-  await teamA.selectOption({ index: 1 })
+  if (!(await teamA.inputValue())) await teamA.selectOption({ index: 1 }) // starts as your team, if known
   await teamB.selectOption({ index: 1 })
   // Tick the first player on each side.
   const lists = page.locator('ul').filter({ has: page.locator('input[type=checkbox]') })

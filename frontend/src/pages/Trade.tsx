@@ -2,10 +2,12 @@ import { useState } from 'react'
 import { api, type LeagueTeam, type TradeResult, type TradeSide } from '../api'
 import { EmptyState, ErrorBox, Icon, Loading, NotStarted, PageTitle, PositionBadge, SeasonOver } from '../components/ui'
 import { pct, pts, useAsync } from '../hooks'
+import { useLeague } from '../league'
 
 export default function Trade() {
   const league = useAsync(() => api.league(), [])
-  const [ta, setTa] = useState('')
+  const { myTeamId } = useLeague()
+  const [picked, setTa] = useState<string>()  // team A, once chosen; until then it's yours
   const [tb, setTb] = useState('')
   const [give, setGive] = useState<Record<string, Set<string>>>({})
   const [result, setResult] = useState<TradeResult | null>(null)
@@ -16,6 +18,7 @@ export default function Trade() {
   if (league.error) return <>{title}<ErrorBox error={league.error} /></>
   if (!league.data) return <>{title}<Loading label="Loading league rosters…" /></>
   const teams = league.data.teams
+  const ta = picked ?? teams.find((t) => t.team_id === myTeamId)?.team_id ?? ''
   const teamA = teams.find((t) => t.team_id === ta)
   const teamB = teams.find((t) => t.team_id === tb)
 

@@ -61,10 +61,17 @@ test.describe('drafted messages', () => {
   test.use({ permissions: ['clipboard-read', 'clipboard-write'] })
 
   test('copy button puts the drafted message on the clipboard', async ({ page }) => {
-    test.setTimeout(2 * REPORT_TIMEOUT)
-    await openAdvisor(page)
+    test.setTimeout(4 * REPORT_TIMEOUT)
+    // The demo league has no trade deadline, so it has ideas all season.
+    await page.addInitScript((k) => localStorage.setItem(k, JSON.stringify(
+      { key: 'demo', name: 'Demo League', platform: 'demo', scoring: 'ppr', myTeamId: '1' })), 'ffproj.league')
+    // An eliminated team gets none, so take the first of its teams that has some.
     const messages = page.getByTestId('drafted-message')
-    test.skip((await messages.count()) === 0, 'no trade ideas for this team right now')
+    for (const team of ['1', '2', '3', '4']) {
+      await openAdvisor(page, `/advisor?team=${team}`)
+      if (await messages.count()) break
+    }
+    test.skip((await messages.count()) === 0, 'no trade ideas for these teams right now')
 
     const block = messages.first()
     const text = (await block.locator('p').textContent())!.trim()

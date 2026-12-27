@@ -450,9 +450,11 @@ class Service:
             raise NoProjections("no projections stored yet: run scripts/predict.py")
         if team_id not in {t.team_id for t in league.teams}:
             raise UnknownTeam(f"no team {team_id!r} in the league")
+        left = self.games_left(season, league.current_week)
         return build_context(league, team_id, book, self.players(), self.directory(),
                              self.form(season, league.scoring_format), season=season,
-                             n_sims=get_settings().advisor_sims, seed=0)
+                             n_sims=get_settings().advisor_sims, seed=0,
+                             started={t for t, share in left.items() if share < 1})
 
     def advice(self, team_id: str, league_key: str | None = None,
                before_compute=None) -> dict:
