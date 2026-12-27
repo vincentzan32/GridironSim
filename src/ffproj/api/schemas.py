@@ -238,6 +238,7 @@ class PlayoffOdds(BaseModel):
     reseed: bool = False        # playoff bracket re-seeds each round
     current_week: int = 0
     season_over: bool = False   # the league's last game has been played
+    not_started: bool = False      # nobody drafted yet, or no projections for the season
     bracket: list[BracketGame] = []
     teams: list[TeamOdds]
 
@@ -277,6 +278,7 @@ class Matchups(BaseModel):
     week: int
     playoffs: bool
     season_over: bool
+    not_started: bool = False      # nobody drafted yet, or no projections for the season
     live: bool                     # an NFL game is being played right now
     has_live_points: bool          # the platform gives points during games (Sleeper)
     games: list[MatchupGame]
@@ -363,6 +365,7 @@ class LeagueInfo(BaseModel):
     notes: list[str] = []
     bench_slots: int | None = None
     season_over: bool = False
+    not_started: bool = False      # nobody drafted yet, or no projections for the season
     trades_open: bool = True
 
 
@@ -576,6 +579,7 @@ class AdvisorReport(BaseModel):
     week: int
     weeks: list[int]
     season_over: bool = False      # nothing left to advise on
+    not_started: bool = False      # nobody drafted yet, or no projections for the season
     n_sims: int
     seed: int
     odds: AdvisorOdds

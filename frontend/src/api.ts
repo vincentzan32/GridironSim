@@ -119,6 +119,7 @@ export interface LeagueInfo {
   slots: Record<string, number>
   bench_slots: number | null
   season_over: boolean
+  not_started: boolean // nobody drafted yet, or no projections for the season
   trades_open: boolean
   teams: LeagueTeam[]
   unmatched_players: Record<string, string>[]
@@ -183,6 +184,7 @@ export interface Matchups {
   week: number
   playoffs: boolean
   season_over: boolean
+  not_started: boolean // nobody drafted yet, or no projections for the season
   live: boolean
   has_live_points: boolean
   games: { a: MatchupSide; b: MatchupSide }[]
@@ -236,6 +238,7 @@ export interface PlayoffOdds {
   reseed?: boolean
   current_week: number
   season_over: boolean
+  not_started: boolean // nobody drafted yet, or no projections for the season
   bracket: BracketGame[]
   teams: TeamOdds[]
 }
@@ -460,6 +463,7 @@ export interface AdvisorReport {
   week: number
   weeks: number[]
   season_over: boolean
+  not_started: boolean // nobody drafted yet, or no projections for the season
   n_sims: number
   seed: number
   odds: { playoff_prob: number | null; champion_prob: number | null; sim_points: number | null }

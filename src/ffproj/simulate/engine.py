@@ -278,7 +278,9 @@ def season_odds(league: League, scores: dict[str, np.ndarray]) -> pd.DataFrame:
         }
         rows.append(row)
     df = pd.DataFrame(rows)
-    sort = ["champion_prob", "playoff_prob"] if champ is not None else ["playoff_prob"]
+    # Expected wins order the table when nobody can make the playoffs (a league without any).
+    sort = ["champion_prob"] if champ is not None else []
+    sort += ["playoff_prob", "expected_wins"]
     df = df.sort_values(sort, ascending=False).reset_index(drop=True)
     df.attrs["bracket"] = games
     return df
