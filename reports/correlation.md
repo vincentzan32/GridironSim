@@ -11,13 +11,13 @@ weights used are rounded values between the two.
 
 | whose luck   | depends on      |   2023-24 |   2025-26 |   used |
 |:-------------|:----------------|----------:|----------:|-------:|
-| QB           | WR1             |      0.34 |      0.33 |   0.33 |
-| QB           | WR2             |      0.28 |      0.32 |   0.3  |
-| QB           | WR3             |      0.19 |      0.2  |   0.19 |
-| QB           | TE1             |      0.2  |      0.23 |   0.21 |
-| QB           | RB1             |      0.11 |      0.11 |   0.11 |
-| QB           | share explained |      0.32 |      0.36 | nan    |
-| DEF          | opposing QB1    |     -0.4  |     -0.39 |  -0.38 |
+| QB           | WR1             |      0.36 |      0.36 |   0.33 |
+| QB           | WR2             |      0.29 |      0.33 |   0.3  |
+| QB           | WR3             |      0.21 |      0.21 |   0.19 |
+| QB           | TE1             |      0.21 |      0.24 |   0.21 |
+| QB           | RB1             |      0.11 |      0.13 |   0.11 |
+| QB           | share explained |      0.33 |      0.37 | nan    |
+| DEF          | opposing QB1    |     -0.39 |     -0.4  |  -0.38 |
 | DEF          | opposing RB1    |     -0.24 |     -0.2  |  -0.22 |
 | DEF          | share explained |      0.22 |      0.24 | nan    |
 
@@ -27,11 +27,11 @@ whole simulated distribution was from the result, in points: lower is better.
 
 | combination                   |   games | inside 80% range, independent   | inside 80% range, together   |   CRPS, independent |   CRPS, together |
 |:------------------------------|--------:|:--------------------------------|:-----------------------------|--------------------:|-----------------:|
-| QB + top receiver             |    1000 | 70.6%                           | 76.0%                        |               7.222 |            7.16  |
-| QB + top receiver + tight end |     998 | 67.6%                           | 75.1%                        |               8.636 |            8.536 |
-| QB + both top receivers       |    1000 | 67.4%                           | 76.4%                        |               8.817 |            8.707 |
-| QB minus the defense he faces |    1000 | 71.3%                           | 78.7%                        |               6.465 |            6.416 |
-| Two receivers on one team     |    1000 | 79.6%                           | 79.6%                        |               5.743 |            5.743 |
+| QB + top receiver             |    1000 | 70.5%                           | 76.1%                        |               7.202 |            7.137 |
+| QB + top receiver + tight end |     998 | 68.0%                           | 75.1%                        |               8.597 |            8.497 |
+| QB + both top receivers       |    1000 | 66.8%                           | 76.3%                        |               8.812 |            8.699 |
+| QB minus the defense he faces |    1000 | 71.0%                           | 78.4%                        |               6.468 |            6.418 |
+| Two receivers on one team     |    1000 | 79.7%                           | 79.7%                        |               5.736 |            5.736 |
 
 ## What this changes in the app
 A team that starts a QB with his own receiver has a wider range of scores than before: more

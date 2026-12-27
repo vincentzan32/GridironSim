@@ -139,7 +139,8 @@ The 80% ranges contain the result {cov:.1%} of the time.
 {by_pos.to_markdown(index=False)}
 
 ## What the blend is
-The plain average of three numbers: our model's, Sleeper's and ESPN's
+The plain average of three numbers: our model's, Sleeper's and ESPN's, except that our number
+counts as at most 4 points from the sites' average: gaps that big are mostly news we missed
 (`src/ffproj/models/blend.py`). On its own our model is about level with the sites. The
 blend wins because the three make partly different mistakes. Weights fitted on past seasons,
 and feeding the sites' numbers to the model as features, did no better, so it stays simple.
@@ -149,7 +150,7 @@ and feeding the sites' numbers to the model as features, did no better, so it st
   typical error for a startable player much below 6 points.
 - The sites' archived numbers are taken to be what they showed before kickoff. They can't be
   checked, and any late edits would favor them (and, through them, the blend).
-- The method was chosen while looking at 2023-2025; 2026 was scored before the choice too.
+- The method and features were chosen while looking at these same seasons.
   Equal weights leave little to overfit, but no season here is completely untouched.
 - Tree counts and range calibration come from the production model, tuned on 2024.
 """
