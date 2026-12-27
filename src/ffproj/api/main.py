@@ -117,7 +117,7 @@ def search_players(q: str = Query(min_length=2), week: int | None = None,
 
 @router.get("/projections", response_model=list[schemas.Projection], dependencies=EDGE)
 def projections(week: int | None = None, position: str | None = None,
-                limit: int = Query(100, le=500), scoring: str | None = SCORING_Q,
+                limit: int = Query(100, ge=1, le=500), scoring: str | None = SCORING_Q,
                 svc: Service = Depends(get_service)):
     try:
         season, w, proj = svc.week_or_next(week, scoring)
