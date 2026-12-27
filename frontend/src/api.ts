@@ -56,6 +56,7 @@ export interface Accuracy {
 
 export interface DraftBoardPlayer {
   player_id: string
+  sleeper_id: string | null
   name: string
   position: string
   team: string | null

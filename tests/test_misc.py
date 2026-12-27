@@ -112,3 +112,13 @@ def test_settings_have_no_league_in_a_bare_environment(monkeypatch):
     st = get_settings().model_copy(update={"league_id": "", "league_platform": "sleeper"})
     from ffproj.ingest.league import default_league_key
     assert default_league_key(st) is None
+
+
+def test_the_season_turns_over_in_august():
+    from datetime import date
+
+    from ffproj.ingest.nflverse import upcoming_season
+    assert [upcoming_season(date(*d)) for d in (
+        (2027, 1, 10), (2027, 7, 31), (2027, 8, 1), (2027, 9, 7), (2027, 12, 31))] == [
+        2026, 2026, 2027, 2027, 2027]
+    assert upcoming_season() >= 2026

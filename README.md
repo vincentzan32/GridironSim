@@ -26,6 +26,7 @@ scoring.
 - **Draft room:** a mock draft against computer teams, or a companion for your real draft.
   Each pick's advice comes from simulating the rest of the draft in your browser. The board
   is rebuilt from each new season's draft positions, so it carries on year after year.
+  Paste a Sleeper draft's link and every pick fills in by itself.
 - **Start/sit:** the probability that player A outscores player B, from 10,000 simulated games.
 - **Trade evaluator:** simulated rest-of-season points and playoff odds for both teams,
   before vs. after a trade.
@@ -246,6 +247,9 @@ perturbation test covers these features ([context.py](src/ffproj/features/contex
 - **Advice is a Monte Carlo in a web worker**, so it costs the server nothing: for each
   candidate, simulate the other teams' picks up to the end of the draft and compare the
   final starting lineups.
+- **Following a Sleeper draft** happens in the browser too: Sleeper's draft data is public, so
+  the page asks for new picks every 4 seconds. Only plain snake drafts are supported, and
+  picks still to come are shown with their original team even if they were traded.
 - **Backtest** on the real draft positions of 2022–2026: against drafting the same seat by
   average draft position, +82 points a season in 8-team leagues (better in 4 of 5 seasons)
   and +63 in 12-team leagues (5 of 5). Opponents are simulated, five seasons is a small
@@ -278,7 +282,10 @@ perturbation test covers these features ([context.py](src/ffproj/features/contex
   the difference reflects the roster change rather than simulation noise.
 - **Rest-of-season projections** use form "as of now" with each future week's opponent,
   Vegas line and bye (`build_features(..., asof=...)`). Without that, week 17 would look
-  like the player had missed three games.
+  like the player had missed three games. Sportsbooks only post lines about a week ahead, so
+  later weeks use each team's average implied total this season, with last season's counted
+  as two extra games. On 2019–2026 that predicted later lines better than this season's
+  average alone through about week 8, and about as well after.
 - **Playoff bracket:** the bracket for any playoff size is generated, not hardcoded: the
   field is padded to the next power of two and seeded the standard way (1 v 8, 4 v 5, ...),
   so when it isn't a power of two the top seeds get first-round byes (6 teams: seeds 1-2
@@ -472,6 +479,9 @@ serverless function), **Neon** Postgres, and **GitHub Actions** for the refresh.
   mornings (after the final injury reports) and shortly before kickoff on Thursdays, Sundays
   and Mondays, against the
   `PROD_DATABASE_URL` repository secret; it can also be run by hand from the Actions tab.
+  A new season starts on 1 August, as soon as nflverse has its schedule and rosters; the files
+  that need games played are optional until week 1 is over. GitHub switches scheduled jobs off
+  after 60 days without activity in a public repo, so check in August that it's still on.
 - **Vercel environment variables:** `DATABASE_URL` (Neon's pooled URL), `LEAGUE_PLATFORM`,
   `LEAGUE_ID`, `MY_TEAM`, `GEMINI_API_KEY`, `SHARED_RATE_LIMITS=true`,
   `CLIENT_IP_HEADER=x-real-ip`, and `FFPROJ_DATA_DIR=/tmp/ffproj` (only `/tmp` is writable).

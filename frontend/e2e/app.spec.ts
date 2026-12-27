@@ -277,3 +277,44 @@ test('real draft: you enter every pick, and advice comes on your turn', async ({
   await expect(page.getByTestId('draft-status')).toContainText('on the clock')
   await expect(page.getByTestId('advice').first()).toBeVisible()
 })
+
+test('follow a Sleeper draft: picks fill in by themselves, with advice on your turn', async ({ page, request }) => {
+  const board = await (await request.get('/api/draft/board')).json()
+  const known = board.players.filter((p: { sleeper_id: string | null }) => p.sleeper_id)
+  expect(known.length).toBeGreaterThan(board.players.length * 0.9)
+  const [a, b, c] = known
+  const draft = {
+    draft_id: '111111111111111111', season: '2027', status: 'pre_draft', type: 'snake', metadata: { name: 'Test draft' },
+    settings: { teams: 2, rounds: 4, slots_qb: 1, slots_rb: 1, slots_bn: 2 }, slot_to_roster_id: { 1: 1, 2: 2 },
+  }
+  const pick = (n: number, slot: number, id: string) => ({ pick_no: n, draft_slot: slot, roster_id: slot, player_id: id, metadata: { first_name: 'Some', last_name: 'Rookie', position: 'WR' } })
+  let picks: unknown[] = []
+  await page.route('https://api.sleeper.app/**', (route) => {
+    const path = new URL(route.request().url()).pathname
+    const body = path.endsWith('/picks') ? picks : path.endsWith('/traded_picks') || path.includes('/user/') ? [] : draft
+    return route.fulfill({ json: body, headers: { 'access-control-allow-origin': '*' } })
+  })
+  await page.goto('/draft')
+  await page.getByRole('tab', { name: 'Real draft' }).click()
+  await page.getByLabel('Sleeper draft link').fill('not a link')
+  await page.getByRole('button', { name: 'Find' }).click()
+  await expect(page.getByRole('alert')).toContainText('Paste the link')
+  await page.getByLabel('Sleeper draft link').fill('https://sleeper.com/draft/nfl/111111111111111111')
+  await page.getByRole('button', { name: 'Find' }).click()
+  await page.getByLabel('You pick from spot').selectOption('2')
+  await page.getByRole('button', { name: 'Follow draft' }).click()
+
+  const status = page.getByTestId('draft-status')
+  await expect(status).toContainText('Waiting for the draft to start')
+  draft.status = 'drafting'
+  picks = [pick(1, 1, a.sleeper_id)]
+  await expect(status).toContainText('on the clock')
+  await expect(page.getByTestId('advice').first()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Draft', exact: true })).toHaveCount(0) // you pick on Sleeper
+  picks = [...picks, pick(2, 2, b.sleeper_id), pick(3, 2, '99999999'), pick(4, 1, c.sleeper_id)]
+  await expect(status).toContainText('pick 5')
+  const team = page.getByRole('region', { name: 'Your team' })
+  await expect(team).toContainText(b.name)
+  await expect(team).toContainText('Some Rookie') // not on our board
+  await expect(team).not.toContainText(a.name)
+})

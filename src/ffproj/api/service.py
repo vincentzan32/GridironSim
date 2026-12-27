@@ -297,6 +297,11 @@ class Service:
         df = df.astype(object)
         return df.where(df.notna(), None).to_dict(orient="records")
 
+    def latest_played(self) -> int | None:
+        """The last season with results. In August that isn't the season we project."""
+        with self.engine.connect() as conn:
+            return conn.execute(text("select max(season) from player_weeks")).scalar()
+
     def accuracy(self, season: int, scoring: str | None = None) -> dict:
         """How our projections, Sleeper's and ESPN's did against real results this season.
         Cached until new games come in (a dozen numbers from thousands of rows)."""
@@ -322,9 +327,13 @@ class Service:
         """The coming season's draft board: ADP and projected points per player."""
         with self.engine.connect() as conn:
             df = pd.read_sql(text(
-                "select player_id, season, name, position, team, age, adp, points, low, high, "
-                "last_points, last_games, updated_at from draft_board where scoring = :f "
-                "and season = (select max(season) from draft_board) order by adp"),
+                # Someone we couldn't match to a player of ours is stored as "sleeper-<id>".
+                "select d.player_id, coalesce(p.sleeper_id, "
+                "substring(d.player_id from '^sleeper-(.+)$')) as sleeper_id, d.season, d.name, "
+                "d.position, d.team, d.age, adp, points, low, high, last_points, last_games, "
+                "updated_at from draft_board d left join players p on p.gsis_id = d.player_id "
+                "where scoring = :f and season = (select max(season) from draft_board) "
+                "order by adp"),
                 conn, params={"f": scoring or DEFAULT_FORMAT})
         if df.empty:
             raise LookupError("The draft board isn't ready yet.")
@@ -381,7 +390,8 @@ class Service:
         platform, _, league_id = (league.key or default_league_key() or "").partition(":")
         results = league.results
         if platform == "sleeper" and done:
-            results = fetch_sleeper_results(league_id, done, self.players())
+            results = fetch_sleeper_results(league.platform_id or league_id, done,
+                                            self.players())
         with self.engine.connect() as conn:
             proj = pd.read_sql(text(PAST_PROJECTIONS), conn, params={
                 "s": league.season, "f": fmt, "off": _catch_off(fmt)})

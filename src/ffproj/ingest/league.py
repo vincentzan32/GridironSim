@@ -600,12 +600,38 @@ def _sleeper_pages(paths: list[str]) -> list:
         return list(pool.map(lambda path: _sleeper_get(c, path), paths))
 
 
+def sleeper_renewal(league: dict, users: list[dict], state: dict) -> str | None:
+    """The id of this league's current season, if it was renewed: Sleeper gives a league a new
+    id every year. None until the new one has drafted, so last season stays up until then.
+
+    A league only links back to the one before it, so we look for it among the leagues of the
+    managers most likely to still be in it (the commissioner first).
+    """
+    latest, last = None, str(league.get("league_id"))
+    managers = sorted(users, key=lambda u: not u.get("is_owner"))[:3]
+    now = int(state.get("league_season") or state.get("season") or 0)
+    for season in range(int(league.get("season") or now), now):
+        pages = _sleeper_pages([f"/user/{u['user_id']}/leagues/nfl/{season + 1}"
+                                for u in managers])
+        new = next((lg for page in pages for lg in page or []
+                    if str(lg.get("previous_league_id")) == last), None)
+        if new is None:
+            break
+        last = str(new["league_id"])
+        if new.get("status") not in ("pre_draft", "drafting"):
+            latest = last
+    return latest
+
+
 def fetch_sleeper(league_id: str, players: pd.DataFrame) -> tuple[League, list[dict]]:
     base = f"/league/{league_id}"
     league, rosters, users, state = _sleeper_pages(
         [base, f"{base}/rosters", f"{base}/users", "/state/nfl"])
     if league is None:
         raise LeagueNotFound(f"No Sleeper league with ID {league_id}.")
+    renewed = sleeper_renewal(league, users or [], state or {})
+    if renewed:
+        return fetch_sleeper(renewed, players)
     reg_end = sleeper_regular_season(league)
     nfl_week = sleeper_week(state or {}, league)
     weeks = list(range(max(1, nfl_week), reg_end + 1))
@@ -613,7 +639,10 @@ def fetch_sleeper(league_id: str, players: pd.DataFrame) -> tuple[League, list[d
     weeks += [w for w in sleeper_playoff_weeks(league) if w <= nfl_week]
     pages = _sleeper_pages([f"{base}/matchups/{w}" for w in weeks])
     matchups = {w: page or [] for w, page in zip(weeks, pages, strict=True)}
-    return league_from_sleeper(league, rosters or [], users or [], matchups, nfl_week, players)
+    lg, unmatched = league_from_sleeper(league, rosters or [], users or [], matchups, nfl_week,
+                                        players)
+    lg.platform_id = league_id
+    return lg, unmatched
 
 
 # ----------------------------------------------------------------------------- dispatch
@@ -668,8 +697,8 @@ def fetch_league(players: pd.DataFrame, settings: Settings | None = None,
     platform, league_id = parse_league_key(key)
     key = f"{platform}:{league_id}"
     if season is None:
-        import nflreadpy as nfl
-        season = nfl.get_current_season()
+        from ffproj.ingest.nflverse import upcoming_season
+        season = upcoming_season()
     ck = (key, season)
     if ck in _cache and time.time() - _cache[ck][0] < ttl_seconds:
         _cache.move_to_end(ck)
@@ -679,10 +708,17 @@ def fetch_league(players: pd.DataFrame, settings: Settings | None = None,
         result = fetch_sleeper(league_id, players)
     else:
         # Cookies from .env only ever go to the site's own league.
-        mine = key == own
-        result = fetch_espn(league_id, players, season,
-                            espn_s2=(settings.espn_s2 or None) if mine else None,
-                            swid=(settings.espn_swid or None) if mine else None)
+        cookies = ({"espn_s2": settings.espn_s2 or None, "swid": settings.espn_swid or None}
+                   if key == own else {})
+        try:
+            result = fetch_espn(league_id, players, season, **cookies)
+        except LeagueNotFound:  # ESPN leagues keep their id, but this one isn't renewed yet
+            try:
+                result = fetch_espn(league_id, players, season - 1, **cookies)
+            except LeagueError:
+                result = None
+            if result is None:
+                raise
     result[0].key = key
     _cache[ck] = (time.time(), result)
     _cache.move_to_end(ck)

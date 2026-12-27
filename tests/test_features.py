@@ -283,3 +283,19 @@ def test_features_follow_the_scoring_format():
     sp = f["ppr"]["position"].astype(str).isin(["K", "DEF"])
     cols = [c for c in special_feature_columns(f["ppr"]) if c != "position"]
     pd.testing.assert_frame_equal(f["ppr"].loc[sp, cols], f["std"].loc[sp, cols])
+
+
+def test_a_season_without_lines_yet_leans_on_last_seasons():
+    from ffproj.features.build import _team_implied_history
+    # AAA is the better offense: favored by 6 in every 2024 game with a total of 46.
+    games = pd.DataFrame({"season": 2024, "week": [1, 2], "home_team": "AAA", "away_team": "BBB",
+                          "spread_line": 6.0, "total_line": 46.0})
+    t = _team_implied_history(games).set_index(["season", "team", "week"])["avg_implied"]
+    assert t[2024, "AAA", 2] == 26.0  # no season before it: its own average
+    # League average 23, and 60% of a team's distance from it is kept.
+    assert t[2025, "AAA", 0] == pytest.approx(24.8) and t[2025, "BBB", 0] == pytest.approx(21.2)
+    more = pd.concat([games, pd.DataFrame({
+        "season": 2025, "week": [1], "home_team": ["BBB"], "away_team": ["AAA"],
+        "spread_line": [0.0], "total_line": [40.0]})])
+    t = _team_implied_history(more).set_index(["season", "team", "week"])["avg_implied"]
+    assert t[2025, "AAA", 1] == pytest.approx((20 + 2 * 24.8) / 3)  # last season = 2 games
