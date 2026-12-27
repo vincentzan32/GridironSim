@@ -33,6 +33,10 @@ scoring.
   playoff bracket 10,000 times, using real rosters, records and the league's tiebreaker.
   Points already scored this week count, and once the playoffs start the page shows the
   bracket.
+- **Season review:** who was lucky (each week's score against every other team's), how many
+  points each manager left on the bench, and how the lineups our projections would have
+  picked compare with the ones managers set. In the author's league they'd have scored about
+  1.2 points a week more, with a standard error of 0.8, so that edge could be luck.
 - **Advisor:** one page that tells a manager what to do this week: lineup swaps, waiver
   adds and K/DEF streams, IR stashes, and 2- and 3-way trade ideas with a drafted message
   to copy (nothing is ever sent). Every option is judged by re-simulating the season. A
@@ -55,10 +59,10 @@ season's model is trained only on earlier seasons, and all sources are scored on
 
 | Season | Our model alone | Sleeper | ESPN | **Blend (what the app shows)** |
 |---|---|---|---|---|
-| 2023 | 7.555 | 7.602 | 7.563 | **7.505** |
+| 2023 | 7.557 | 7.602 | 7.563 | **7.505** |
 | 2024 | 7.517 | 7.502 | 7.447 | **7.421** |
-| 2025 | 7.456 | 7.443 | 7.472 | **7.399** |
-| 2026 to date | 7.458 | 7.382 | 7.421 | **7.347** |
+| 2025 | 7.457 | 7.443 | 7.472 | **7.399** |
+| 2026 to date | 7.451 | 7.380 | 7.420 | **7.343** |
 
 - **The blend beats both sites in all four seasons, by a small margin** (about 0.5% better
   than Sleeper and 1.0% better than ESPN over 2025–26). The RMSE gaps are outside the 95%
@@ -255,14 +259,14 @@ perturbation test covers these features ([context.py](src/ffproj/features/contex
   back's luck plus some of his own, and a defense's from the opposing QB's and back's (a
   Gaussian copula written as a regression, [noise.py](src/ffproj/simulate/noise.py)). For a
   QB with two of his receivers, the simulated 80% range used to hold 67% of results; now it
-  holds 76% ([`reports/correlation.md`](reports/correlation.md)). A player's own weeks showed
+  holds 77% ([`reports/correlation.md`](reports/correlation.md)). A player's own weeks showed
   no correlation, so they stay independent.
 - **Live games:** ESPN's public scoreboard gives the time left in each NFL game. A started
   player counts for his points so far plus his projection for the time left, and his range
   narrows as the clock runs ([live.py](src/ffproj/simulate/live.py)). Checked on play-by-play:
   a hot start says almost nothing about the rest of a game, so adding is right, and a range
   that shrinks a little slower than a square root of the time left fits best. Chosen on 2025;
-  on 2026, 80–81% of lineup totals landed in the 80% range, against 72–78% with a square root
+  on 2026, 78–83% of lineup totals landed in the 80% range, against 72–80% with a square root
   ([`reports/live.md`](reports/live.md)). It doesn't know the score, who has the ball, or who
   left hurt.
 - **Lineups are chosen by projection, then scored by sampled outcomes.** Choosing the best
@@ -282,6 +286,14 @@ perturbation test covers these features ([context.py](src/ffproj/features/contex
   and the higher seed wins ties. Fixed brackets by default; leagues set to re-seed pair the
   best survivor with the worst each round. A two-week round adds up both weeks. All 10,000
   brackets are simulated at once with numpy indexing. Weeks already played use real scores.
+- **The season ends.** Sleeper restarts its week count in the NFL playoffs, and `espn_api`
+  stops counting at a league's last week. Taken at face value, a finished final would be
+  simulated again with nobody projected, and the top seed would win every tie. A league past
+  its last game is marked over: its real scores decide the bracket and advice stops.
+- **Season review:** luck is wins minus all-play wins (beat 5 of 7 scores and the week is
+  worth 0.71 wins). If a manager started someone who didn't play, our lineup is charged with
+  the same mistake, since crediting us for leaving him out would be hindsight
+  ([season.py](src/ffproj/simulate/season.py)).
 - **Median scoring:** in leagues that use it, each regular-season week every team also
   plays the league median (a win for a top-half score). It counts in the standings but not
   in head-to-head tiebreaks.
@@ -359,6 +371,8 @@ an overall bucket shared by everyone ([ratelimit.py](src/ffproj/api/ratelimit.py
 ### Known limitations
 - The projections lean on Sleeper's and ESPN's public feeds. If one is missing for a player,
   the average uses what's left.
+- An ESPN league's season review has luck but no lineups: ESPN only sends past lineups one
+  week at a time.
 - The draft board's likely range held 77% of results in 2022–25, a bit under the 80% it
   aims for.
 - The model predicts points *given the player plays*. Players listed Out or Doubtful (on the
