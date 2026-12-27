@@ -187,6 +187,11 @@ test('theme toggle switches between light and dark and persists', async ({ page 
 })
 
 test('unknown routes and players fail gracefully', async ({ page }) => {
+  await page.goto('/no-such-page')
+  await expect(page.getByRole('heading', { name: "There's no page here" })).toBeVisible()
+  await page.getByRole('link', { name: 'Go to projections' }).click()
+  await expect(page.locator('table tbody tr').first()).toBeVisible()
+
   await page.goto('/player/not-a-player')
   await expect(page.locator('body')).not.toBeEmpty()
   await expect(page.getByRole('navigation').first()).toBeVisible()

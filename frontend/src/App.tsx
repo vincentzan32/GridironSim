@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { NavLink, Route, Routes } from 'react-router-dom'
+import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { api } from './api'
 import { LeagueSwitcher } from './components/LeagueSwitcher'
+import { PageGuard } from './components/PageGuard'
 import { TooltipProvider } from './components/Tooltip'
-import { Icon, Logo, ThemeToggle } from './components/ui'
+import { EmptyState, Icon, Logo, ThemeToggle } from './components/ui'
 import { useAsync } from './hooks'
 import { useLeague } from './league'
 import Accuracy from './pages/Accuracy'
@@ -36,6 +37,7 @@ const linkClass = (isActive: boolean) => isActive
 export default function App() {
   const meta = useAsync(() => api.meta(), [])
   const lg = useLeague()
+  const { pathname } = useLocation()
   return (
     <TooltipProvider>
       <header className="sticky top-0 z-40 border-b backdrop-blur-xl"
@@ -69,6 +71,7 @@ export default function App() {
       <main className="mx-auto max-w-6xl px-4 pt-6 pb-16 sm:pt-8">
         {/* A new league or scoring format remounts the pages, so they refetch for it. */}
         <div className="fade-up" key={`${lg.league?.key ?? 'site'}|${lg.scoring}`}>
+          <PageGuard page={pathname}>
           <Routes>
             <Route path="/" element={<Rankings />} />
             <Route path="/matchups" element={<Matchups />} />
@@ -81,7 +84,9 @@ export default function App() {
             <Route path="/advisor" element={<Advisor />} />
             <Route path="/draft" element={<Draft />} />
             <Route path="/accuracy" element={<Accuracy />} />
+            <Route path="*" element={<NotFound />} />
           </Routes>
+          </PageGuard>
         </div>
       </main>
       <footer className="faint mx-auto max-w-6xl border-t px-4 py-6 text-xs" style={{ borderColor: 'var(--border)' }}>
@@ -89,6 +94,14 @@ export default function App() {
         {meta.data && <> Model {meta.data.model_version}.</>}
       </footer>
     </TooltipProvider>
+  )
+}
+
+function NotFound() {
+  return (
+    <EmptyState icon={<Icon.alert />} title="There's no page here">
+      The address may be mistyped or out of date. <Link to="/" className="font-semibold underline">Go to projections</Link>
+    </EmptyState>
   )
 }
 
