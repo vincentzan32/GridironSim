@@ -60,6 +60,21 @@ test('week selector switches the projected week', async ({ page }) => {
   await expect(page.getByRole('heading', { name: `${options[1]} projections` })).toBeVisible()
 })
 
+test('rest of season ranks players by the points they have left', async ({ page }) => {
+  await page.goto('/')
+  const week = page.getByLabel('Week')
+  await expect(rows(page).first()).toBeVisible()
+  await week.selectOption('rest')
+  await expect(page.getByRole('heading', { name: 'Rest of season' })).toBeVisible()
+  await expect(rows(page).first()).toBeVisible()
+  const totals = (await rows(page).locator('td:last-child').allTextContents()).map(Number)
+  expect(totals.length).toBeGreaterThan(50)
+  expect(totals).toEqual([...totals].sort((x, y) => y - x))
+  // And back to a single week.
+  await week.selectOption({ index: 0 })
+  await expect(page.getByRole('heading', { name: /Week \d+ projections/ })).toBeVisible()
+})
+
 test('player search is forgiving and opens the player page', async ({ page }) => {
   await page.goto('/player/00-0036900')
   await expect(page.getByRole('heading', { name: "Ja'Marr Chase" })).toBeVisible()

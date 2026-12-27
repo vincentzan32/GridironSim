@@ -106,6 +106,31 @@ def test_projection_endpoints(client):
     assert client.get("/projections", params={"week": 3}).status_code == 404
 
 
+def test_rest_of_season_adds_up_the_weeks_left(client, monkeypatch):
+    r = client.get("/projections/rest", params={"position": "WR", "limit": 2}).json()
+    assert r["weeks"] == [13, 14]
+    top = r["players"][0]
+    weekly = client.get("/players/T3-WR/projection").json()["upcoming"]
+    assert top["player_id"] == "T3-WR" and len(r["players"]) == 2
+    assert top["total"] == pytest.approx(sum(w["mean"] for w in weekly), abs=0.11)
+    assert top["per_game"] == pytest.approx(top["total"] / 2, abs=0.11)
+    # Once this week's game kicks off, only the later weeks count.
+    monkeypatch.setattr(FakeService, "games_left", lambda *a: {"AAA": 0.4})
+    top = client.get("/projections/rest", params={"position": "WR"}).json()["players"][0]
+    assert top["weeks"][0] is None and top["total"] == top["weeks"][1] == top["per_game"]
+
+
+def test_rest_of_season_skips_week_18_until_it_is_all_that_remains(client, monkeypatch):
+    _, book = FakeService().book()
+    one = book[13]
+    monkeypatch.setattr(FakeService, "book", lambda self, s=None: (2026, {17: one, 18: one}))
+    assert client.get("/projections/rest").json()["weeks"] == [17]
+    monkeypatch.setattr(FakeService, "book", lambda self, s=None: (2026, {18: one}))
+    assert client.get("/projections/rest").json()["weeks"] == [18]
+    monkeypatch.setattr(FakeService, "book", lambda self, s=None: (None, {}))
+    assert client.get("/projections/rest").status_code == 404
+
+
 def test_search(client):
     hits = client.get("/players/search", params={"q": "t3-"}).json()
     assert {h["player_id"] for h in hits} == {"T3-QB", "T3-RB", "T3-WR", "T3-TE"}

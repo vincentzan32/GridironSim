@@ -173,6 +173,33 @@ class Service:
             raise LookupError(f"no projections for week {w} (available: {sorted(book)})")
         return season, w, book[w]
 
+    def rest_of_season(self, position: str | None, limit: int, scoring: str | None = None,
+                       last_week: int = 17) -> dict:
+        """Projected points added up over the weeks left. Most fantasy leagues finish in
+        week 17, so week 18 only counts once it's all that remains. A game that has kicked
+        off doesn't count: those points can't be picked up any more."""
+        season, first, _ = self.week_or_next(None, scoring)
+        _, book = self.book(scoring)
+        weeks = [w for w in sorted(book) if w <= last_week] or sorted(book)
+        started = set(self.games_left(season, first))
+        by_week = pd.DataFrame({
+            w: book[w]["mean"].where(~book[w]["team"].isin(started)) if w == first
+            else book[w]["mean"] for w in weeks})
+        info = pd.concat([book[w] for w in weeks])
+        info = info[~info.index.duplicated()]  # a player's soonest week
+        if position:
+            by_week = by_week[info.loc[by_week.index, "position"] == position.upper()]
+        by_week = by_week.dropna(how="all")
+        total = by_week.sum(axis=1).nlargest(limit)
+        return {"season": season, "weeks": weeks, "players": [{
+            "player_id": pid, "name": info.at[pid, "player_name"],
+            "position": info.at[pid, "position"], "team": info.at[pid, "team"],
+            "injury": info.loc[pid].get("injury") or None,
+            "total": round(float(points), 1),
+            "per_game": round(float(by_week.loc[pid].mean()), 1),
+            "weeks": [None if pd.isna(p) else round(float(p), 1) for p in by_week.loc[pid]],
+        } for pid, points in total.items()]}
+
     @staticmethod
     def to_projection(pid: str, row: pd.Series, season: int, week: int,
                       left: dict[str, float] | None = None) -> dict:

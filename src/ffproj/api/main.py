@@ -130,6 +130,16 @@ def projections(week: int | None = None, position: str | None = None,
     return [svc.to_projection(pid, r, season, w, left) for pid, r in proj.iterrows()]
 
 
+@router.get("/projections/rest", response_model=schemas.RestOfSeason, dependencies=EDGE)
+def rest_of_season(position: str | None = None, limit: int = Query(150, ge=1, le=500),
+                   scoring: str | None = SCORING_Q, svc: Service = Depends(get_service)):
+    """Players ranked by projected points over the games left through week 17."""
+    try:
+        return svc.rest_of_season(position, limit, scoring)
+    except LookupError as e:
+        _not_found(e)
+
+
 @router.get("/players/{player_id}/projection", response_model=schemas.PlayerDetail,
             dependencies=EDGE)
 def player_projection(player_id: str, week: int | None = None,
