@@ -112,6 +112,20 @@ export function PositionBadge({ pos }: { pos: string | null }) {
   )
 }
 
+const OUT = new Set(['Out', 'IR', 'PUP', 'NFI', 'Sus', 'NA', 'DNR', 'COV', 'Doubtful'])
+
+/** A player's injury status, red when he isn't expected to play. */
+export function InjuryTag({ status }: { status: string | null | undefined }) {
+  if (!status) return null
+  const out = OUT.has(status)
+  return (
+    <span title={`Injury status: ${status}`} className="rounded px-1.5 py-px text-[10.5px] font-bold"
+      style={{ background: out ? 'var(--critical-soft)' : 'var(--surface-2)', color: out ? 'var(--critical)' : 'var(--text-secondary)' }}>
+      {status === 'Questionable' ? 'Q' : status}
+    </span>
+  )
+}
+
 // ---------------------------------------------------------------- theme
 
 type Theme = 'light' | 'dark'

@@ -161,6 +161,7 @@ class Projection(Base):
     position: Mapped[str] = mapped_column(String(4))
     team: Mapped[str | None] = mapped_column(String(4))
     opponent: Mapped[str | None] = mapped_column(String(4))
+    injury: Mapped[str | None] = mapped_column(String(16))  # Sleeper's status, this week only
     model_version: Mapped[str] = mapped_column(String(32))
     scoring: Mapped[str] = mapped_column(String(4), server_default="ppr")  # ppr | half | std
     mean: Mapped[float] = mapped_column(Float)

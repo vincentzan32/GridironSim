@@ -19,6 +19,15 @@ def _book(mean, weeks=(14, 15)):
                             index=pd.Index(["p1"], name="player_id")) for w in weeks}
 
 
+def test_injury_status_is_kept_with_the_projection(db_engine):
+    book = _book(15.0)
+    book[14]["injury"] = "Questionable"
+    save_projections(db_engine, book, 2026, "v1", "ppr")
+    back = load_book(db_engine, 2026, [14, 15], "ppr")
+    assert back[14].loc["p1", "injury"] == "Questionable"
+    assert not back[15].loc["p1", "injury"]
+
+
 def test_each_format_is_stored_and_replaced_on_its_own(db_engine):
     save_projections(db_engine, _book(15.0), 2026, "v1", "ppr")
     save_projections(db_engine, _book(12.5), 2026, "v1", "half")

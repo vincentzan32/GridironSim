@@ -100,6 +100,17 @@ def add_current_outs(tables: Tables, season: int, week: int,
     tables.injuries = pd.concat([keep, rows], ignore_index=True) if new else keep
 
 
+def injury_tags(tables: Tables, directory: pd.DataFrame | None) -> dict[str, str]:
+    """{player id: Sleeper's injury status right now ("Questionable", "Out"...)}, to show next
+    to his projection."""
+    if directory is None or directory.empty:
+        return {}
+    ids = tables.players.dropna(subset=["sleeper_id"]).drop_duplicates("sleeper_id")
+    hurt = directory.dropna(subset=["injury_status"]).merge(ids[["sleeper_id", "gsis_id"]],
+                                                            on="sleeper_id", suffixes=("_s", ""))
+    return dict(zip(hurt["gsis_id"], hurt["injury_status"], strict=True))
+
+
 def _sleeper_directory() -> pd.DataFrame | None:
     try:
         return load_directory()
@@ -183,6 +194,7 @@ def save_projections(engine: Engine, book: dict[int, pd.DataFrame], season: int,
             "position": proj["position"].to_numpy(), "team": proj["team"].to_numpy(),
             "opponent": proj["opponent"].to_numpy(), "model_version": version,
             "scoring": scoring,
+            "injury": proj["injury"].to_numpy() if "injury" in proj else None,
             "mean": proj["mean"].round(3).to_numpy(),
             "quantiles": [{c[1:]: round(float(v), 3) for c, v in zip(qcols, row, strict=True)}
                           for row in proj[qcols].to_numpy()],
@@ -204,13 +216,18 @@ def run(engine: Engine, season: int | None = None, weeks: list[int] | None = Non
     """Project every remaining regular-season week (default) in every scoring format that
     has a model, and store the results. Returns {format: book}."""
     tables = load_tables(engine)
+    injuries = {}
     if season is None or weeks is None:
         season, first = next_week(tables.games)
         weeks = list(range(first, last_week + 1))
-        add_current_outs(tables, season, first, _sleeper_directory())
+        directory = _sleeper_directory()
+        add_current_outs(tables, season, first, directory)
+        injuries = injury_tags(tables, directory)
     books = {}
     for fmt in formats or available_formats():
         model, version = load_production_model(fmt)
         books[fmt] = project_weeks(tables, season, weeks, model, fmt)
+        this_week = books[fmt][weeks[0]]  # nobody knows who will be hurt in later weeks
+        this_week["injury"] = [injuries.get(p) for p in this_week.index]
         save_projections(engine, books[fmt], season, version, fmt)
     return books

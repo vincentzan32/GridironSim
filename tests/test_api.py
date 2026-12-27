@@ -79,6 +79,14 @@ def test_meta_and_health(client):
     assert m["next_week"] == 13 and m["model_version"] == "test-model"
 
 
+def test_only_shared_data_is_cached_by_the_cdn(client):
+    for path in ("/meta", "/projections", "/players/search?q=T0"):
+        assert "s-maxage" in client.get(path).headers["cache-control"], path
+    for path in ("/league/playoff-odds?n_sims=500", "/league/matchups", "/health",
+                 "/players/nobody/projection"):  # a league's own data, and errors
+        assert "cache-control" not in client.get(path).headers, path
+
+
 def test_projection_endpoints(client):
     r = client.get("/players/T3-WR/projection").json()
     assert r["projection"]["week"] == 13

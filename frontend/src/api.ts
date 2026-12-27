@@ -12,6 +12,7 @@ export interface Projection {
   opponent: string | null
   season: number
   week: number
+  injury: string | null
   mean: number
   quantiles: Quantiles
 }
@@ -157,6 +158,7 @@ export interface MatchupPlayer {
   position: string | null
   team: string | null
   opponent: string | null
+  injury: string | null
   projected: number // expected final points
   points: number | null // so far, once the game has started
   left: number | null // share of the game still to play; null: not playing

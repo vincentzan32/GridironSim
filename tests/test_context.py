@@ -13,7 +13,7 @@ from ffproj.features.build import (
 from ffproj.features.context import CONTEXT_FEATURES, EXPECTED, UNDRAFTED
 from ffproj.features.load import Tables
 from ffproj.ingest.clean import add_expected_points, clean_depth_charts, clean_injuries
-from ffproj.models.predict import add_current_outs
+from ffproj.models.predict import add_current_outs, injury_tags
 from tests.test_features import synthetic_league
 
 
@@ -126,6 +126,10 @@ def test_sleeper_outs_are_added_to_the_official_report():
     got = t.injuries.set_index("player_id")["injury_report"]
     assert got["AAA-QB"] >= 2 and got["AAA-RB"] == 3 and "AAA-WR" not in got.index
     assert t.injuries.duplicated(["player_id", "season", "week"]).sum() == 0
+    tags = injury_tags(t, pd.DataFrame({
+        "sleeper_id": [sid["AAA-RB"], sid["AAA-WR"], "999999"],
+        "injury_status": [None, "Questionable", "Out"], "gsis_id": None}))
+    assert tags == {"AAA-WR": "Questionable"} and injury_tags(t, None) == {}
     add_current_outs(t, 2023, 5, None)  # Sleeper unreachable: official reports only
     assert len(t.injuries) == 2
 

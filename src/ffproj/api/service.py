@@ -174,6 +174,7 @@ class Service:
         return {
             "player_id": pid, "name": row.get("player_name"), "position": row["position"],
             "team": row.get("team"), "opponent": row.get("opponent"),
+            "injury": row.get("injury") or None,
             "season": season, "week": week, "mean": round(float(row["mean"]), 2),
             "quantiles": {c[1:]: round(float(row[c]), 2) for c in QCOLS},
         }

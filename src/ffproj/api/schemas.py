@@ -20,6 +20,7 @@ class Projection(BaseModel):
     opponent: str | None
     season: int
     week: int
+    injury: str | None = None  # Sleeper's status at the last refresh ("Questionable"...)
     mean: float
     quantiles: dict[str, float]  # "0.05" ... "0.95"
 
@@ -246,6 +247,7 @@ class MatchupPlayer(BaseModel):
     position: str | None = None
     team: str | None = None
     opponent: str | None = None
+    injury: str | None = None
     projected: float               # expected final points
     points: float | None = None    # points so far, once the player's game has started
     left: float | None = None      # share of the game still to play; None = not playing

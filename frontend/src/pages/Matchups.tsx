@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type MatchupPlayer, type MatchupSide } from '../api'
-import { EmptyState, ErrorBox, Icon, Loading, PageTitle, PositionBadge } from '../components/ui'
+import { EmptyState, ErrorBox, Icon, InjuryTag, Loading, PageTitle, PositionBadge } from '../components/ui'
 import { pct, pts, useAsync } from '../hooks'
 import { useOwners } from '../owners'
 
@@ -32,7 +32,7 @@ export default function Matchups() {
         sub={!d ? 'Simulating this week’s games…' : <>
           {d.playoffs ? 'Playoff games. ' : ''}Win chances from 10,000 simulations of the lineups {guessed ? 'we expect' : 'as they’re set'}
           {d.has_live_points && ', counting points already scored'}.
-          {live && ' Updates every minute.'}
+          {live && ' Updates by itself.'}
         </>}
         actions={live && (
           <span className="flex items-center gap-2 rounded-full px-3 py-1 text-xs font-bold" style={{ background: 'var(--critical-soft)', color: 'var(--critical)' }}>
@@ -114,7 +114,10 @@ function Starter({ p, right }: { p?: MatchupPlayer; right?: boolean }) {
         {p.player_id
           ? <Link to={`/player/${p.player_id}`} className="block truncate text-sm font-semibold hover:text-[var(--accent)]">{p.name ?? p.player_id}</Link>
           : <span className="faint text-sm">Empty</span>}
-        <span className="faint block truncate text-xs">{status(p)}</span>
+        <span className={`flex items-center gap-1.5 ${right ? 'flex-row-reverse' : ''}`}>
+          <span className="faint truncate text-xs">{status(p)}</span>
+          {p.left !== 0 && <InjuryTag status={p.injury} />}
+        </span>
       </div>
       <div className={`tabular shrink-0 ${right ? 'text-left' : 'text-right'}`}>
         <span className="block text-sm font-bold">{pts(p.points ?? p.projected)}</span>
