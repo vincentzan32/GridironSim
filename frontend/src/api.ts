@@ -186,6 +186,42 @@ export interface Matchups {
   games: { a: MatchupSide; b: MatchupSide }[]
 }
 
+export interface ReviewWeek {
+  week: number
+  points: number
+  opponent: string | null // team id; null: no game
+  opponent_points: number | null
+  result: number | null // 1 win, 0.5 tie, 0 loss
+  all_play: number | null // share of the other teams this score would have beaten
+  started: number | null // points from the lineup the manager set; null: unknown (ESPN)
+  best: number | null
+  ours: number | null
+  win_prob: number | null
+}
+
+export interface ReviewTeam {
+  team_id: string
+  name: string
+  wins: number
+  losses: number
+  ties: number
+  points: number
+  expected_wins: number
+  luck: number
+  lineup_weeks: number // weeks behind started / best / ours; 0: lineups unknown
+  started: number
+  best: number
+  ours: number
+  weeks: ReviewWeek[]
+}
+
+export interface SeasonReview {
+  league: string
+  season: number
+  chances: { games: number; favorite_chance: number; favorite_won: number; brier: number } | null
+  teams: ReviewTeam[]
+}
+
 export interface PlayoffOdds {
   league: string
   season: number
@@ -311,6 +347,7 @@ export const api = {
   /** Owners of the active league, or of `key` (to preview a league before connecting). */
   owners: (key?: string) => request<Owners>(`/league/owners${qs({ league: key ?? L() })}`),
   matchups: () => request<Matchups>(`/league/matchups${qs({ league: L() })}`),
+  review: () => request<SeasonReview>(`/league/review${qs({ league: L() })}`),
   playoffOdds: (n_sims = 10000) =>
     request<PlayoffOdds>(`/league/playoff-odds${qs({ n_sims, league: L() })}`),
   trade: (body: { team_a: string; team_b: string; a_gives: string[]; b_gives: string[] }) =>

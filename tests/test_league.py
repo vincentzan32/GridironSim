@@ -3,7 +3,8 @@ from types import SimpleNamespace as NS
 import pandas as pd
 import pytest
 
-from ffproj.ingest.league import _norm_name, league_from_espn
+from ffproj.ingest.league import league_from_espn
+from ffproj.ingest.sleeper_players import norm_name
 
 PLAYERS = pd.DataFrame({
     "gsis_id": ["g-qb", "g-wr", "g-rb", "g-k", "DET"],
@@ -60,9 +61,9 @@ def test_h2h_tiebreak_detected():
 
 
 def test_name_normalization():
-    assert _norm_name("Amon-Ra St. Brown") == _norm_name("Amon-Ra St Brown")
-    assert _norm_name("Kenneth Walker III") == _norm_name("Kenneth Walker")
-    assert _norm_name("Marvin Harrison Jr.") == "marvinharrison"
+    assert norm_name("Amon-Ra St. Brown") == norm_name("Amon-Ra St Brown")
+    assert norm_name("Kenneth Walker III") == norm_name("Kenneth Walker")
+    assert norm_name("Marvin Harrison Jr.") == "marvinharrison"
 
 
 def test_demo_league_is_valid_and_deterministic():
@@ -301,3 +302,14 @@ def test_espn_rounds_without_a_period_map():
     espn.settings.matchup_periods = {}
     league, _ = league_from_espn(espn, PLAYERS, 2026)
     assert league.bracket_rounds == [[15], [16], [17]]
+
+
+def test_espn_results_cover_finished_regular_season_weeks():
+    espn = _espn()
+    a, b = espn.teams
+    a.scores, b.scores = [100.0, 60.0, 0.0], [90.0, 0.0, 0.0]
+    got = league_from_espn(espn, PLAYERS, 2026)[0].results  # week 2 is being played
+    assert [(w.week, w.team_id, w.opponent, w.points) for w in got] == [
+        (1, "1", "2", 100.0), (1, "2", "1", 90.0)]
+    a.schedule[0] = a  # ESPN lists a team as its own opponent in a bye week
+    assert league_from_espn(espn, PLAYERS, 2026)[0].results[0].opponent is None

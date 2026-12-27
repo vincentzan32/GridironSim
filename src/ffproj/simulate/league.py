@@ -75,6 +75,9 @@ class League:
     bench_slots: int | None = None
     ir_slots: int = 0
     ir_rules: dict = field(default_factory=dict)  # e.g. {"reserve_allow_out": 1}
+    # Finished regular-season games, when the platform sends them with the league (ESPN):
+    # simulate.season.TeamWeek without lineups. Sleeper's are fetched when asked for.
+    results: list = field(default_factory=list)
     trade_deadline: int | None = None   # last week trades are processed (None = unknown)
     # Which league this is ("sleeper:<id>", "espn:<id>", "demo") and the projection format
     # it uses ("ppr", "half", "std"; see config.SCORING_FORMATS).

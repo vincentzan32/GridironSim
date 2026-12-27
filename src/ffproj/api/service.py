@@ -21,6 +21,7 @@ from ffproj.ingest.league import (
     default_league_key,
     demo_league,
     fetch_league,
+    fetch_sleeper_results,
     is_cached,
     parse_league_key,
 )
@@ -28,6 +29,7 @@ from ffproj.ingest.sleeper_players import load_directory
 from ffproj.models.book import load_book
 from ffproj.simulate.engine import QCOLS
 from ffproj.simulate.live import lock_started
+from ffproj.simulate.season import season_review
 
 log = logging.getLogger(__name__)
 LIVE_TTL = 120  # seconds a league is reused while NFL games are on
@@ -74,6 +76,7 @@ class Service:
         self._provider: tuple[tuple, llm.Provider] | None = None
         self._season_players: tuple | None = None  # (book key, everyone with a game)
         self._accuracy: dict[tuple, dict] = {}
+        self._reviews: dict[str, tuple] = {}  # league key -> (what it covers, review)
         self._demo: tuple[tuple, object] | None = None  # (book key, demo league)
 
     # ------------------------------------------------------------------ basics
@@ -365,6 +368,30 @@ class Service:
             return True
         season, _ = self.book()
         return is_cached(key, season)
+
+    def season_review(self, league) -> dict:
+        """What has happened in a league this regular season (simulate.season). Kept until
+        another week finishes, as past weeks don't change."""
+        done = list(range(1, min(league.current_week - 1, league.regular_season_weeks) + 1))
+        fmt = league.scoring_format
+        covers = (league.season, len(done), self._book_key_now(fmt))
+        hit = self._reviews.get(league.key)
+        if hit and hit[0] == covers:
+            return hit[1]
+        platform, _, league_id = (league.key or default_league_key() or "").partition(":")
+        results = league.results
+        if platform == "sleeper" and done:
+            results = fetch_sleeper_results(league_id, done, self.players())
+        with self.engine.connect() as conn:
+            proj = pd.read_sql(text(PAST_PROJECTIONS), conn, params={
+                "s": league.season, "f": fmt, "off": _catch_off(fmt)})
+        players = self.players()
+        out = season_review(results, proj, dict(zip(players["gsis_id"], players["position"],
+                                                    strict=True)), league.slots)
+        if len(self._reviews) >= ADVICE_CACHE_SIZE:
+            self._reviews.pop(next(iter(self._reviews)))
+        self._reviews[league.key] = (covers, out)
+        return out
 
     # ------------------------------------------------------------------ advisor
     def directory(self) -> pd.DataFrame | None:

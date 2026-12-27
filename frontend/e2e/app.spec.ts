@@ -126,6 +126,20 @@ test('matchups show both lineups and win chances that add up', async ({ page }) 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1024)
 })
 
+test('season review: luck adds up to zero, and any team can be opened', async ({ page }) => {
+  await page.goto('/playoffs')
+  await page.getByRole('link', { name: 'Season review' }).click()
+  const all = page.getByRole('region', { name: 'Every team' })
+  await expect(all.locator('tbody tr')).toHaveCount(8, { timeout: 45_000 })
+  const luck = await all.locator('tbody tr td:nth-child(4)').allTextContents()
+  expect(Math.abs(luck.reduce((s, t) => s + Number(t.replace('−', '-')), 0))).toBeLessThan(0.5)
+  const review = page.getByRole('region', { name: 'Team review' })
+  const last = await all.locator('tbody tr').last().locator('td').first().textContent()
+  await review.getByLabel('Team').selectOption({ label: last! })
+  await expect(review.getByRole('heading', { name: last! })).toBeVisible()
+  expect(await review.locator('tbody tr').count()).toBeGreaterThan(0)
+})
+
 test('playoff odds table covers every team and the probabilities add up', async ({ page }) => {
   await page.goto('/playoffs')
   await expect(page.getByRole('heading', { name: 'Playoff odds' })).toBeVisible()

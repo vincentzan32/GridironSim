@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { Bracket } from '../components/Bracket'
 import { Meter, SeedHeatmap } from '../components/charts'
@@ -22,7 +23,8 @@ export default function Playoffs() {
             ? `week${o.weeks_remaining.length > 1 ? 's' : ''} ${o.weeks_remaining.join(', ')} left` : 'complete'} · top {o.playoff_teams} make
           it (tiebreak: {o.tiebreaker.replace('_', ' ')}){o.median_game && <> · plus a weekly game vs the median</>}
           {bracket && <> · playoffs weeks {o.playoff_weeks.join(', ')}{o.reseed && ' (re-seeded each round)'}</>}
-        </> : 'Simulating the rest of the season…'} />
+        </> : 'Simulating the rest of the season…'}
+        actions={<Link to="/playoffs/review" className="btn text-sm">Season review</Link>} />
       {odds.error && <ErrorBox error={odds.error} />}
       {!o && !odds.error && <Loading label="Simulating 10,000 seasons…" rows={8} />}
       {o && (

@@ -13,6 +13,7 @@ import Matchups from './pages/Matchups'
 import Player from './pages/Player'
 import Playoffs from './pages/Playoffs'
 import Rankings from './pages/Rankings'
+import Review from './pages/Review'
 import StartSit from './pages/StartSit'
 import Trade from './pages/Trade'
 
@@ -76,6 +77,7 @@ export default function App() {
             <Route path="/start-sit" element={<StartSit />} />
             <Route path="/trade" element={<Trade />} />
             <Route path="/playoffs" element={<Playoffs />} />
+            <Route path="/playoffs/review" element={<Review />} />
             <Route path="/advisor" element={<Advisor />} />
             <Route path="/draft" element={<Draft />} />
             <Route path="/accuracy" element={<Accuracy />} />

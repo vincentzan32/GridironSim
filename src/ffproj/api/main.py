@@ -77,7 +77,8 @@ def _edge_cached(response: Response) -> None:
     For 5 minutes it reuses an answer; for the next 3 hours it still replies at once with
     that answer while fetching a new one behind it, so visitors don't wait for a sleeping
     server and database to wake up. Browsers always ask the CDN. Errors aren't cached (they
-    don't carry this header), and neither is anything about a league except matchups.
+    don't carry this header). Of a league's own pages, only matchups (for a minute) and the
+    season review (finished weeks) are.
     """
     response.headers["Cache-Control"] = (
         "public, max-age=0, s-maxage=300, stale-while-revalidate=10800")
@@ -292,6 +293,23 @@ def league_matchups(request: Request, league_key: str | None = LEAGUE_Q,
             "playoffs": week > league.regular_season_weeks,
             "live": any(0 < share < 1 for share in left.values()),
             "has_live_points": bool(league.live_points)}
+
+
+@router.get("/league/review", response_model=schemas.SeasonReview, dependencies=EDGE)
+def league_review(request: Request, league_key: str | None = LEAGUE_Q,
+                  svc: Service = Depends(get_service)):
+    """The regular season so far: luck, points left on the bench, and how the lineups our
+    projections would have picked compare with the ones managers set."""
+    league, _ = _league_or_503(svc, league_key, request)
+    try:
+        review = svc.season_review(league)
+    except LeagueError as e:
+        raise HTTPException(status_code=e.status, detail=str(e)) from e
+    teams = [{"team_id": t.team_id, "name": t.name, **review["teams"][t.team_id]}
+             for t in league.teams if t.team_id in review["teams"]]
+    teams.sort(key=lambda t: (-t["wins"] - t["ties"] / 2, -t["points"]))
+    return {"league": league.name, "season": league.season, "chances": review["chances"],
+            "teams": teams}
 
 
 @router.post("/trade/evaluate", response_model=schemas.TradeResult)

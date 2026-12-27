@@ -131,3 +131,10 @@ def test_espn_errors_and_cookies(monkeypatch):
     lg.fetch_league(PLAYERS, own, season=2026)
     lg.fetch_league(PLAYERS, own, season=2026, key="espn:8")
     assert [k["espn_s2"] for k in seen[-2:]] == ["secret", None]
+
+
+def test_finished_weeks_are_fetched_for_the_season_review(sleeper):
+    weeks = lg.fetch_sleeper_results("5", [1, 2], PLAYERS)
+    assert [(w.week, w.team_id, w.opponent, w.points) for w in weeks] == [
+        (1, "1", "2", 50.0), (1, "2", "1", 40.0), (2, "1", "2", 50.0), (2, "2", "1", 40.0)]
+    assert weeks[1].players == {"g2": 9.0}  # matched through Sleeper's directory
