@@ -14,6 +14,7 @@ export interface Projection {
   week: number
   injury: string | null
   game: 'live' | 'final' | null // once his game has started
+  wind: number | null // forecast in mph; outdoor games in the coming week
   mean: number
   quantiles: Quantiles
 }
@@ -50,6 +51,7 @@ export interface Accuracy {
   games: number
   overall: SourceErrors | null
   in_range: number | null
+  start_sit: { calls: number; right: Record<Source, number> | null }
   by_position: (SourceErrors & { position: string; games: number })[]
   by_week: (SourceErrors & { week: number; games: number })[]
 }
@@ -72,6 +74,11 @@ export interface DraftBoard { season: number; updated: string; players: DraftBoa
 
 export interface Range { mean: number; p10: number; p50: number; p90: number }
 
+export interface StartOptions {
+  week: number
+  players: { projection: Projection; p_top: number }[]
+  n_sims: number
+}
 export interface StartSit {
   week: number
   a: Projection
@@ -91,6 +98,7 @@ export interface RosterPlayer {
   team: string | null
   next_week_mean: number | null
   out_this_week: boolean
+  game: 'live' | 'final' | null // his game this week, once it has kicked off
 }
 
 export interface LeagueTeam {
@@ -350,6 +358,9 @@ export const api = {
   draftBoard: () => request<DraftBoard>(`/draft/board${qs({ scoring: S() })}`),
   startSit: (a: string, b: string, week?: number) =>
     request<StartSit>(`/startsit${qs({ a, b, week, scoring: S() })}`),
+  /** Three or more players for one spot, highest projection first. */
+  startOptions: (players: string[]) => request<StartOptions>(
+    `/startsit/options${qs({ scoring: S() }) || '?'}${players.map((p) => `&players=${encodeURIComponent(p)}`).join('')}`),
   league: () => request<LeagueInfo>(`/league${qs({ league: L() })}`),
   /** Owners of the active league, or of `key` (to preview a league before connecting). */
   owners: (key?: string) => request<Owners>(`/league/owners${qs({ league: key ?? L() })}`),

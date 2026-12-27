@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api, type Accuracy as AccuracyData, type SourceErrors } from '../api'
+import calibration from '../calibration.json'
 import { SourceLines } from '../components/charts'
 import { EmptyState, ErrorBox, Icon, Loading, PageTitle, PositionBadge, Segmented, StatTile } from '../components/ui'
 import { pct, useAsync } from '../hooks'
@@ -51,6 +52,10 @@ function Results({ d, overall, k }: { d: AccuracyData; overall: SourceErrors; k:
         <SourceLines rows={d.by_week.map((w) => ({ week: w.week, ours: w.ours[k], sleeper: w.sleeper[k], espn: w.espn[k] }))}
           labels={LABEL} />
       </section>
+      <div className="grid gap-5 md:grid-cols-2">
+        {d.start_sit.right && <RightCalls right={d.start_sit.right} calls={d.start_sit.calls} season={d.season} />}
+        <Calibration />
+      </div>
       <section className="card overflow-hidden">
         <h2 className="px-5 pt-5 pb-3 font-semibold sm:px-6">By position</h2>
         <div className="overflow-x-auto">
@@ -84,6 +89,51 @@ function Results({ d, overall, k }: { d: AccuracyData; overall: SourceErrors; k:
         <p>Weeks before this version went live are replayed by a model trained only on earlier seasons. The differences are small: weekly fantasy scoring is mostly luck.</p>
       </section>
     </div>
+  )
+}
+
+function RightCalls({ right, calls, season }: { right: Record<(typeof SOURCES)[number], number>; calls: number; season: number }) {
+  return (
+    <section className="card p-5 sm:p-6" data-testid="right-calls">
+      <h2 className="font-semibold">Close start/sit calls</h2>
+      <p className="muted mb-4 text-xs">How often the player projected higher really scored more. A coin flip gets 50%.</p>
+      <dl className="space-y-3">
+        {SOURCES.map((s) => (
+          <div key={s} className="flex items-baseline justify-between">
+            <dt className="text-sm">{LABEL[s]}</dt>
+            <dd className={`tabular font-bold ${s === 'ours' ? 'text-2xl' : 'text-lg'}`}>{pct(right[s], 1)}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="faint mt-4 text-xs">{calls.toLocaleString()} pairs in {season}: same position, same week, projections within 3 points.</p>
+    </section>
+  )
+}
+
+/** From scripts/benchmark.py: past seasons replayed, each by a model that hadn't seen it. */
+function Calibration() {
+  const { bands, seasons } = calibration
+  return (
+    <section className="card p-5 sm:p-6" data-testid="calibration">
+      <h2 className="font-semibold">Do our percentages come true?</h2>
+      <p className="muted mb-3 text-xs">When Start / Sit says a player wins this often, he really does this often.</p>
+      <table className="w-full text-sm">
+        <thead><tr className="eyebrow text-left"><th className="pb-1 font-semibold whitespace-nowrap">We said</th><th className="w-full px-3" /><th className="pb-1 text-right font-semibold whitespace-nowrap">It happened</th></tr></thead>
+        <tbody>
+          {bands.map((b) => (
+            <tr key={b.band}>
+              <td className="tabular py-0.5">{pct(b.said)}</td>
+              <td className="px-3"><div className="relative h-2 rounded-full" style={{ background: 'var(--surface-2)' }} aria-hidden>
+                <div className="h-2 rounded-full" style={{ width: `${b.did * 100}%`, background: 'var(--series-1)' }} />
+                <div className="absolute -top-0.5 h-3 w-0.5" style={{ left: `${b.said * 100}%`, background: 'var(--text-primary)' }} />
+              </div></td>
+              <td className="tabular py-0.5 text-right font-semibold">{pct(b.did)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="faint mt-3 text-xs">{seasons[0]}–{seasons[seasons.length - 1]}, startable players, same position and week. The line marks what we said.</p>
+    </section>
   )
 }
 

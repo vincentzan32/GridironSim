@@ -96,7 +96,7 @@ export function GamesChart({ games, width = 420, height = 180 }: { games: GamePo
   const max = Math.max(10, ...games.map((g) => g.points))
   const min = Math.min(0, ...games.map((g) => g.points))
   const ticks = niceTicks(min, max, 4)
-  const top = ticks[ticks.length - 1]
+  const top = Math.max(max, ticks[ticks.length - 1]) // the best game can beat the last gridline
   const y = (v: number) => pad.t + (1 - (v - min) / (top - min)) * (height - pad.t - pad.b)
   const band = (width - pad.l - pad.r) / Math.max(1, games.length)
   const colW = Math.min(24, band * 0.6)

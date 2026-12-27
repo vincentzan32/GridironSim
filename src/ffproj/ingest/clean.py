@@ -314,13 +314,15 @@ def clean_games(raw: pd.DataFrame) -> pd.DataFrame:
     """Schedule + results + Vegas lines, one row per game.
 
     nflverse `spread_line` is from the home team's perspective: positive = home favored.
+    A neutral-site game has no `stadium_id`: nflverse sometimes lists the home team's own.
     """
     df = raw.rename(columns={"gameday": "game_date"})
+    df["stadium_id"] = df["stadium_id"].where(df["location"] == "Home")
     df = df.assign(home_team=df["home_team"].replace(TEAM_CODE_FIXES),
                    away_team=df["away_team"].replace(TEAM_CODE_FIXES))
     df = df[["game_id", "season", "week", "game_type", "game_date", "gametime", "home_team",
              "away_team", "home_score", "away_score", "home_rest", "away_rest", "spread_line",
-             "total_line", "div_game", "roof"]].copy()
+             "total_line", "div_game", "roof", "stadium_id"]].copy()
     df["game_date"] = pd.to_datetime(df["game_date"]).dt.date
     return df.drop_duplicates(subset="game_id", keep="last")
 

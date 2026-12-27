@@ -22,6 +22,7 @@ from ffproj.ingest.sleeper_players import OUT_STATUSES, load_directory
 from ffproj.models.blend import blend, market_wide
 from ffproj.models.book import load_book  # noqa: F401  (re-exported)
 from ffproj.models.train import ModelSet, target_names
+from ffproj.models.wind import apply_wind
 
 log = logging.getLogger(__name__)
 PRODUCTION_DIR = PROJECT_ROOT / "model_artifacts" / "current"
@@ -147,6 +148,7 @@ def project_week(tables: Tables, season: int, week: int, model: ProductionModel,
     feats = build_features(targets, history, tables.games, tables.players,
                            **tables.context(fmt))
     preds = apply_market(model.predict(feats), feats, tables.market, season, week, fmt)
+    preds = apply_wind(preds, feats, tables.games)
     feats = feats.loc[preds.index]
     out = feats[["player_id", "player_name", "position", "team", "opponent", "season",
                  "week"]].copy()
@@ -173,6 +175,7 @@ def project_weeks(tables: Tables, season: int, weeks: list[int], model: Producti
                                asof=(season, weeks[0]), **tables.context(fmt))
     for w, feats in all_feats.groupby("week"):
         preds = apply_market(model.predict(feats), feats, tables.market, season, int(w), fmt)
+        preds = apply_wind(preds, feats, tables.games)
         feats = feats.loc[preds.index]
         df = pd.concat([feats[["player_id", "player_name", "team", "opponent"]],
                         feats["position"].astype(str), preds], axis=1)

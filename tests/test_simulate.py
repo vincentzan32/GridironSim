@@ -5,6 +5,7 @@ import pytest
 from ffproj.simulate.distributions import QUANTILE_LEVELS, implied_mean, sample
 from ffproj.simulate.engine import (
     QCOLS,
+    chance_of_top,
     choose_lineup,
     evaluate_trade,
     playoff_odds,
@@ -53,6 +54,14 @@ def test_start_sit_deterministic_and_sums_to_one():
     assert r1 == r2
     assert r1["p_a"] + r1["p_b"] == pytest.approx(1.0)
     assert r1["p_a"] > 0.5
+
+
+def test_chance_of_top_shares_one_and_matches_start_sit_for_two():
+    week = pd.DataFrame({"a": _proj(15), "b": _proj(12), "c": _proj(9, pos="RB")}).T
+    p = chance_of_top(week, ["a", "b", "c"], n_sims=5000, seed=7)
+    assert sum(p.values()) == pytest.approx(1) and p["a"] > p["b"] > p["c"] > 0
+    two = chance_of_top(week, ["a", "b"], n_sims=5000, seed=7)
+    assert two["a"] == pytest.approx(start_sit(week, "a", "b", n_sims=5000, seed=7)["p_a"])
 
 
 def test_start_sit_identical_players_is_coin_flip():

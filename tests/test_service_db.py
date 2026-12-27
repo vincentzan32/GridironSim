@@ -106,6 +106,7 @@ def test_accuracy_scores_each_source_on_the_same_games(client):
     assert r["overall"]["espn"]["mae"] == pytest.approx((2 + 2) / 2)
     assert r["in_range"] == 0.5  # 11 points is above p2's range of 3 to 10
     assert [w["week"] for w in r["by_week"]] == [1]
+    assert r["start_sit"] == {"calls": 0, "right": None}  # 3+ points apart: not a close call
     assert [p["position"] for p in r["by_position"]] == ["WR"]
     empty = client.get("/accuracy", params={"season": 2024}).json()
     assert (empty["games"], empty["overall"]) == (0, None)

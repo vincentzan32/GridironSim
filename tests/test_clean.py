@@ -95,13 +95,18 @@ def _schedule(**overrides):
            "gameday": "2019-09-09", "gametime": "22:20", "home_team": "OAK",
            "away_team": "DEN", "home_score": 24, "away_score": 16, "home_rest": 7,
            "away_rest": 7, "spread_line": 1.0, "total_line": 43.0, "div_game": 1,
-           "roof": "outdoors"}
+           "roof": "outdoors", "stadium_id": "OAK00", "location": "Home"}
     row.update(overrides)
     return pd.DataFrame([row])
 
 
 def _d(team, position, **stats):
     return {"game_id": "2019_01_OAK_DEN", "team": team, "position": position, **stats}
+
+
+def test_neutral_sites_have_no_stadium():
+    assert clean_games(_schedule())["stadium_id"].iloc[0] == "OAK00"
+    assert clean_games(_schedule(location="Neutral"))["stadium_id"].isna().all()
 
 
 def test_defense_weeks_follow_sleeper_rules():

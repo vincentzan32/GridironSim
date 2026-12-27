@@ -60,6 +60,9 @@ class Game(Base):
     total_line: Mapped[float | None] = mapped_column(Float)
     div_game: Mapped[int | None] = mapped_column(Integer)
     roof: Mapped[str | None] = mapped_column(String(16))
+    stadium_id: Mapped[str | None] = mapped_column(String(8))
+    # Forecast wind in mph (ingest/weather.py): outdoor games only, refreshed until kickoff.
+    wind: Mapped[float | None] = mapped_column(Float)
 
 
 class PlayerWeek(Base):

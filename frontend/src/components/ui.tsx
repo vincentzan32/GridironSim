@@ -147,6 +147,19 @@ export function GameTag({ game }: { game: 'live' | 'final' | null | undefined })
   )
 }
 
+const WINDY = 12 // mph from which a forecast is worth a mention
+
+/** A windy forecast for an outdoor game. The projection already allows for it. */
+export function WindTag({ mph }: { mph: number | null | undefined }) {
+  if (mph == null || mph < WINDY) return null
+  return (
+    <span title="Wind forecast. The projection already allows for it." className="rounded px-1.5 py-px text-[10.5px] font-bold whitespace-nowrap"
+      style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>
+      Wind {mph} mph
+    </span>
+  )
+}
+
 /** A player's injury status, red when he isn't expected to play. */
 export function InjuryTag({ status }: { status: string | null | undefined }) {
   if (!status) return null

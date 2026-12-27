@@ -143,6 +143,18 @@ def test_search_week_filter_and_team_token():
     assert "T2-TE" not in {h["player_id"] for h in svc.search("wr")}
 
 
+def test_start_options_rank_by_projection(client):
+    ids = ["T0-WR", "T3-WR", "T1-WR", "T3-WR"]
+    r = client.get("/startsit/options", params={"players": ids, "n_sims": 2000}).json()
+    means = [p["projection"]["mean"] for p in r["players"]]
+    assert len(means) == 3 and means == sorted(means, reverse=True)  # the repeat counts once
+    assert sum(p["p_top"] for p in r["players"]) == pytest.approx(1)
+    assert client.get("/startsit/options", params={"players": ["T0-WR", "zz"]}).status_code == 404
+    assert client.get("/startsit/options", params={"players": ["T0-WR"]}).status_code == 422
+    assert client.get("/startsit/options", params={"players": ["T0-WR", "T1-WR"], "week": 99}
+                      ).status_code == 404
+
+
 def test_startsit(client):
     r = client.get("/startsit", params={"a": "T3-WR", "b": "T0-WR", "n_sims": 2000}).json()
     assert r["p_a"] > 0.5 and r["p_a"] + r["p_b"] == pytest.approx(1.0)
@@ -174,6 +186,8 @@ def test_started_games_are_marked(client, monkeypatch):
     detail = client.get(f"/players/{top['player_id']}/projection").json()
     assert detail["projection"]["game"] == "final"
     assert not any(u["game"] for u in detail["upcoming"][1:])
+    rosters = [p for t in client.get("/league").json()["teams"] for p in t["roster"]]
+    assert {p["game"] for p in rosters if p["team"] == "AAA"} == {"final"}
 
 
 def test_league_matchups(client, monkeypatch):
