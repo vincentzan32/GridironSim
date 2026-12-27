@@ -5,8 +5,8 @@ simulation. Built for an 8-team full-PPR Sleeper league, and anyone can connect 
 Sleeper or public ESPN league from the browser, with full-PPR, half-PPR, standard or custom
 scoring (6-point passing TDs, TE premium, points per carry).
 League shape comes from the platform: any number of teams, any playoff size, lineup slots
-(superflex, extra flexes, K/DEF), one- or two-week playoff rounds, re-seeding, best ball and median
-scoring.
+(superflex, extra flexes, K/DEF), one- or two-week playoff rounds, re-seeding, divisions, best ball
+and median scoring.
 
 **Live app:** https://gridironsim.vercel.app
 
@@ -334,6 +334,12 @@ perturbation test covers these features ([context.py](src/ffproj/features/contex
   and the higher seed wins ties. Fixed brackets by default; leagues set to re-seed pair the
   best survivor with the worst each round. A two-week round adds up both weeks. All 10,000
   brackets are simulated at once with numpy indexing. Weeks already played use real scores.
+- **Playoff seeds:** by record, then the league's tiebreaker (total points, or on ESPN
+  head-to-head, counting games already played). In leagues with divisions, each division's
+  best team is seeded ahead of the rest, as on
+  [Sleeper](https://support.sleeper.com/en/articles/2203518-how-do-playoff-teams-get-determined)
+  and ESPN. Once the playoffs start, the platform's own seeds are used, because a
+  commissioner can set them by hand.
 - **The season ends.** Sleeper restarts its week count in the NFL playoffs, and `espn_api`
   stops counting at a league's last week. Taken at face value, a finished final would be
   simulated again with nobody projected, and the top seed would win every tie. A league past

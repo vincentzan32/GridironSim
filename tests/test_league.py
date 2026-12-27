@@ -362,3 +362,13 @@ def test_sleeper_league_options():
     lg, _ = league_from_sleeper(league, [], [], {}, 14, PLAYERS.assign(sleeper_id=None))
     assert lg.best_ball and lg.pickups_off and not lg.trades_open
     assert lg.trades_note() == "Trades are turned off in this league."
+
+
+def test_espn_seeds_and_divisions():
+    espn = _espn()
+    for t, standing in zip(espn.teams, (2, 1), strict=True):
+        t.standing, t.division_id = standing, t.team_id - 1
+    assert league_from_espn(espn, PLAYERS, 2026)[0].playoff_seeds == {}  # still week 2
+    espn.current_week = 3
+    league, _ = league_from_espn(espn, PLAYERS, 2026)
+    assert league.playoff_seeds == {"1": 2, "2": 1} and league.divisions == 2

@@ -256,7 +256,12 @@ def season_odds(league: League, scores: dict[str, np.ndarray]) -> pd.DataFrame:
                     dtype=float).repeat(n_sims, axis=1)
     pf = np.array([[league.team(t).points_for] for t in team_ids],
                   dtype=float).repeat(n_sims, axis=1)
-    h2h = np.zeros((n_t, n_t, n_sims))  # h2h[i, j] = wins of i over j (remaining games)
+    h2h = np.zeros((n_t, n_t, n_sims))  # h2h[i, j] = wins of i over j
+    points = {(r.week, r.team_id): r.points for r in league.results if r.week < league.current_week}
+    for r in league.results:  # finished games (when the platform sent them), once per side
+        if (r.week, r.team_id) in points and (r.week, r.opponent) in points:
+            theirs = points[r.week, r.opponent]
+            h2h[ix[r.team_id], ix[r.opponent]] += (r.points > theirs) + 0.5 * (r.points == theirs)
 
     for wi, w in enumerate(weeks):
         for m in (m for m in league.schedule if m.week == w):
@@ -278,6 +283,9 @@ def season_odds(league: League, scores: dict[str, np.ndarray]) -> pd.DataFrame:
         pf[ix[t]] += scores[t][:n_reg].sum(axis=0)
 
     seeds = _rank(wins, pf, h2h, league.tiebreaker)  # (n_teams, n_sims), 1 = best
+    seeds = _division_winners_first(seeds, [league.team(t).division for t in team_ids])
+    if league.playoff_seeds and not weeks:  # the playoffs have started: the real seeds
+        seeds = np.array([[league.playoff_seeds[t]] for t in team_ids]).repeat(n_sims, axis=1)
     k = min(league.playoff_teams, n_t)
     rounds_weeks = league.bracket_rounds
 
@@ -362,6 +370,42 @@ def _bracket_games(league: League, team_ids: list[str], rounds: list[np.ndarray]
 def n_rounds(k: int) -> int:
     """Bracket rounds for k playoff teams: ceil(log2 k) (4 -> 2, 5..8 -> 3, 9..16 -> 4)."""
     return max(0, (k - 1).bit_length())
+
+
+def seeds_from_bracket(tree, standings: dict[str, int], k: int) -> dict[str, int] | None:
+    """The seeds that put a platform's real bracket into our layout: a commissioner can seed
+    the playoffs by hand. None if its shape isn't our bracket for k teams.
+
+    `tree` is nested pairs of team ids, e.g. (("1", ("4", "5")), ("2", ("3", "6"))): the final
+    at the top. Swapping the two sides of a game changes nothing, so of the ways to line the
+    trees up we take the one that gives the better seed to the team higher in `standings`.
+    Teams outside the bracket follow in standings order.
+    """
+    previous: list = []
+    for games in bracket(k):  # our bracket as the same kind of tree, with seeds as leaves
+        previous = [tuple(previous[int(x[1:])] if isinstance(x, str) else x for x in g)
+                    for g in games]
+
+    def best(side, of) -> int:
+        return min(best(x, of) for x in side) if isinstance(side, tuple) else of(side)
+
+    def match(ours, theirs) -> dict | None:
+        if not isinstance(ours, tuple) or not isinstance(theirs, tuple):
+            both_leaves = not isinstance(ours, tuple) and not isinstance(theirs, tuple)
+            return {theirs: ours} if both_leaves else None
+        a, b = sorted(ours, key=lambda x: best(x, int))
+        x, y = sorted(theirs, key=lambda t: best(t, standings.__getitem__))
+        for p, q in ((x, y), (y, x)):
+            left, right = match(a, p), match(b, q)
+            if left is not None and right is not None:
+                return left | right
+        return None
+
+    seeds = match(previous[0], tree)
+    if seeds is None or len(seeds) != k:
+        return None
+    rest = sorted((t for t in standings if t not in seeds), key=standings.__getitem__)
+    return seeds | {t: k + 1 + i for i, t in enumerate(rest)}
 
 
 @lru_cache(maxsize=64)
@@ -451,25 +495,29 @@ def _simulate_bracket(seeds: np.ndarray, po: np.ndarray, k: int,
 
 def _rank(wins: np.ndarray, pf: np.ndarray, h2h: np.ndarray, tiebreaker: str) -> np.ndarray:
     """Final standings per simulation. Returns seeds (1 = best), shape (n_teams, n_sims)."""
-    n_t, n_sims = wins.shape
     if tiebreaker == "points_for":
-        # Sort by wins, then points-for. lexsort uses the last key as primary.
-        order = np.lexsort((-pf, -wins), axis=0)  # (n_teams, n_sims): team index by rank
-        seeds = np.empty_like(order)
-        np.put_along_axis(seeds, order, np.arange(1, n_t + 1)[:, None].repeat(n_sims, 1), 0)
+        keys = (-pf, -wins)  # lexsort: the last key matters most
+    elif tiebreaker == "head_to_head":
+        # Wins against the teams with the same record, then points-for.
+        tied = wins[:, None] == wins[None, :]  # (n_teams, n_teams, n_sims)
+        keys = (-pf, -(h2h * tied).sum(axis=1), -wins)
+    else:
+        raise ValueError(f"unknown tiebreaker {tiebreaker!r}")
+    return np.argsort(np.lexsort(keys, axis=0), axis=0) + 1  # team by rank -> rank by team
+
+
+def _division_winners_first(seeds: np.ndarray, divisions: list) -> np.ndarray:
+    """Each division's best team is seeded ahead of everyone else (the rule on Sleeper and
+    ESPN), so a division winner can have a higher seed than a team with a better record."""
+    names = set(divisions) - {None}
+    if len(names) < 2:
         return seeds
-    if tiebreaker == "head_to_head":
-        seeds = np.empty((n_t, n_sims), dtype=int)
-        for s in range(n_sims):
-            # Among teams tied on wins, h2h wins vs the other tied teams, then points-for.
-            keys = []
-            for i in range(n_t):
-                tied = np.flatnonzero(wins[:, s] == wins[i, s])
-                keys.append((-wins[i, s], -h2h[i, tied, s].sum(), -pf[i, s], i))
-            for rank, (*_, i) in enumerate(sorted(keys), start=1):
-                seeds[i, s] = rank
-        return seeds
-    raise ValueError(f"unknown tiebreaker {tiebreaker!r}")
+    n_t = len(seeds)
+    winner = np.zeros_like(seeds, dtype=bool)
+    for name in names:
+        rows = np.flatnonzero([d == name for d in divisions])
+        winner[rows] = seeds[rows] == seeds[rows].min(axis=0)
+    return np.argsort(np.argsort(seeds + n_t * ~winner, axis=0), axis=0) + 1
 
 
 # --------------------------------------------------------------------------- trades
