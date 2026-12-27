@@ -315,6 +315,38 @@ test('real draft: you enter every pick, and advice comes on your turn', async ({
   await expect(page.getByTestId('advice').first()).toBeVisible()
 })
 
+test('auction: prices, your budget, undo, and it survives a reload', async ({ page }) => {
+  await page.goto('/draft')
+  await page.getByRole('tab', { name: 'Auction' }).click()
+  await page.getByLabel('Budget per team').fill('5')
+  await expect(page.getByRole('button', { name: 'Start auction' })).toBeDisabled() // less than $1 a spot
+  await page.getByLabel('Budget per team').fill('200')
+  await page.getByRole('button', { name: 'Start auction' }).click()
+  const status = page.getByTestId('auction-status')
+  await expect(status).toContainText('$200')
+  const bid = page.getByRole('button', { name: /^Bid on/ }).first()
+  const name = (await bid.getAttribute('aria-label'))!.replace('Bid on ', '')
+  await bid.click()
+  const block = page.getByTestId('on-the-block')
+  await expect(block).toContainText(name)
+  await block.getByLabel('Sold for').fill('50')
+  await block.getByRole('button', { name: 'I got him' }).click()
+  await expect(status).toContainText('$150')
+  await expect(page.getByRole('region', { name: 'Your team' })).toContainText(name)
+  // Someone else overpays for a kicker: everyone left gets cheaper.
+  await page.getByRole('tab', { name: 'K', exact: true }).click()
+  await page.getByRole('button', { name: /^Bid on/ }).first().click()
+  await block.getByLabel('Sold for').fill('190')
+  await block.getByRole('button', { name: 'Someone else did' }).click()
+  await expect(status).toContainText('players left cost less')
+  await page.reload()
+  await expect(status).toContainText('$150')
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(status).toContainText('Normal')
+  await expect(page.getByRole('region', { name: 'Your team' })).not.toContainText(name)
+})
+
 test('follow a Sleeper draft: picks fill in by themselves, with advice on your turn', async ({ page, request }) => {
   const board = await (await request.get('/api/draft/board')).json()
   const known = board.players.filter((p: { sleeper_id: string | null }) => p.sleeper_id)
