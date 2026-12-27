@@ -4,9 +4,10 @@ import {
   advisorApi, ApiError, type AdvisorPlayer, type AdvisorReport, type ChatTurn, type StashAdvice,
   type StreamAdvice, type ThreeWayTrade, type TwoTeamTrade, type WaiverAdvice,
 } from '../api'
-import { EmptyState, ErrorBox, Icon, InjuryTag, Loading, NotStarted, PageTitle, PositionBadge, SeasonOver, StatTile } from '../components/ui'
+import { Arrow, EmptyState, ErrorBox, Icon, InjuryTag, Loading, NotStarted, PageTitle, PositionBadge, SeasonOver, StatTile } from '../components/ui'
 import { pct, pts, useAsync, versus } from '../hooks'
 import { platformName, scoringAdj, useLeague } from '../league'
+import { changeTone, ink, type Tone } from '../tones'
 
 // ---------------------------------------------------------------- formatting
 
@@ -15,12 +16,11 @@ const signed = (x: number) => (Math.abs(x) < 0.05 ? '0.0' : `${x > 0 ? '+' : '�
 const pp = (d: number | null | undefined) => (d == null ? '–' : `${signed(d * 100)} pp`)
 const oddsPct = (p: number | null | undefined) => (p == null ? '–' : pct(p))
 
-/** Green for a real gain, red for a real loss, neutral for noise (|Δ| < 0.1 pp). */
+/** Over for a real gain, under for a real loss (both signed), neutral for noise (|Δ| < 0.1 pp). */
 function Delta({ d, unit = 'pp' }: { d: number | null | undefined; unit?: 'pp' | 'pts' }) {
-  if (d == null) return <span className="faint">–</span>
+  if (d == null) return <span className="muted">–</span>
   const v = unit === 'pp' ? d * 100 : d
-  const color = v > 0.1 ? 'var(--good)' : v < -0.1 ? 'var(--critical)' : 'var(--text-secondary)'
-  return <span className="tabular font-semibold" style={{ color }}>
+  return <span className="tabular font-semibold" style={{ color: ink(changeTone(v, 0.1)) }}>
     {unit === 'pp' ? pp(d) : `${signed(d)} pts`}
   </span>
 }
@@ -32,19 +32,24 @@ function PlayerLine({ p, proj = true }: { p: AdvisorPlayer; proj?: boolean }) {
         <PositionBadge pos={p.position} />
         <span className="font-semibold">{p.name}</span>
       </span>
-      <span className="faint text-xs font-medium">
+      <span className="muted text-xs font-medium">
         {p.team}{p.opponent ? ` ${versus(p)}` : ''}
       </span>
       <InjuryTag status={p.injury_status} />
       {proj && p.proj != null && <span className="tabular muted text-xs">{pts(p.proj)} proj</span>}
-      {proj && p.proj == null && p.note && <span className="text-xs" style={{ color: 'var(--critical)' }}>{p.note}</span>}
+      {proj && p.proj == null && p.note && <span className="tag tag-danger">{p.note}</span>}
     </span>
   )
 }
 
+/** What to do with the player beside it. */
+function Do({ what, tone = 'neutral' }: { what: string; tone?: Tone }) {
+  return <span className="w-16 shrink-0 text-xs font-bold whitespace-nowrap" style={{ color: ink(tone) }}><Arrow tone={/^[+−]/.test(what) ? 'neutral' : tone} /> {what}</span>
+}
+
 function Room({ r }: { r: { drop: AdvisorPlayer | null; move_to_ir: AdvisorPlayer | null; uses_open_spot: boolean } }) {
-  if (r.drop) return <><span className="muted text-xs font-medium uppercase">Drop</span> <PlayerLine p={r.drop} proj={false} /></>
-  if (r.move_to_ir) return <><span className="muted text-xs font-medium uppercase">Move to IR</span> <PlayerLine p={r.move_to_ir} proj={false} /></>
+  if (r.drop) return <><Do what="− Drop" tone="under" /><PlayerLine p={r.drop} proj={false} /></>
+  if (r.move_to_ir) return <><Do what="Move to IR" /><PlayerLine p={r.move_to_ir} proj={false} /></>
   return <span className="muted text-sm">Uses an open bench spot</span>
 }
 
@@ -53,7 +58,7 @@ function Section({ title, sub, count, children, id }: { title: string; sub?: Rea
     <section className="mb-8" aria-labelledby={id}>
       <div className="mb-3 flex items-baseline gap-2">
         <h2 id={id} className="text-lg font-bold tracking-tight">{title}</h2>
-        {count != null && <span className="faint text-sm">{count}</span>}
+        {count != null && <span className="muted text-sm">{count}</span>}
       </div>
       {sub && <p className="muted -mt-2 mb-3 text-sm">{sub}</p>}
       {children}
@@ -62,7 +67,7 @@ function Section({ title, sub, count, children, id }: { title: string; sub?: Rea
 }
 
 function Nothing({ children }: { children: ReactNode }) {
-  return <div className="card muted flex items-center gap-2 px-4 py-3 text-sm"><span style={{ color: 'var(--good)' }}><Icon.check /></span>{children}</div>
+  return <div className="card pad muted flex items-center gap-2 text-sm"><span><Icon.check /></span>{children}</div>
 }
 
 // ---------------------------------------------------------------- copy
@@ -85,8 +90,7 @@ function CopyButton({ text, label = 'Copy message' }: { text: string; label?: st
     setTimeout(() => setCopied(false), 2000)
   }
   return (
-    <button onClick={copy} className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors hover:bg-[var(--hover)]"
-      style={{ borderColor: 'var(--border-strong)', color: copied ? 'var(--good)' : 'var(--text-primary)' }}
+    <button onClick={copy} className="btn-quiet btn-sm"
       aria-live="polite">
       {copied ? <><Icon.check /> Copied</> : label}
     </button>
@@ -95,12 +99,12 @@ function CopyButton({ text, label = 'Copy message' }: { text: string; label?: st
 
 function Message({ text }: { text: string }) {
   return (
-    <div className="mt-3 rounded-lg p-3 text-sm" style={{ background: 'var(--surface-2)' }} data-testid="drafted-message">
+    <div className="mt-4 rounded-xl px-5 py-4 text-sm" style={{ background: 'var(--raised)', ['--hover' as string]: 'var(--border)' }} data-testid="drafted-message">
       <div className="mb-2 flex items-center justify-between gap-2">
         <span className="eyebrow">Drafted message (not sent)</span>
         <CopyButton text={text} />
       </div>
-      <p className="whitespace-pre-wrap">{text}</p>
+      <blockquote className="quote whitespace-pre-wrap">{text}</blockquote>
     </div>
   )
 }
@@ -119,9 +123,8 @@ function StartSitCard({ r }: { r: AdvisorReport }) {
       {ss.alerts.length > 0 && (
         <ul className="mb-3 space-y-1.5">
           {ss.alerts.map((a) => (
-            <li key={a} className="card flex gap-2 px-4 py-2.5 text-sm" role="note"
-              style={{ borderColor: 'var(--critical)', background: 'var(--critical-soft)' }}>
-              <span style={{ color: 'var(--critical)' }}><Icon.alert /></span>{a}
+            <li key={a} className="card alert pad flex gap-2 text-sm" role="note">
+              <span style={{ color: 'var(--danger)' }}><Icon.alert /></span>{a}
             </li>
           ))}
         </ul>
@@ -131,11 +134,11 @@ function StartSitCard({ r }: { r: AdvisorReport }) {
       ) : (
         <div className="card divide-y divide-[var(--border)]">
           {ss.swaps.map((s) => (
-            <div key={s.start.player_id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3" style={{ borderColor: 'var(--border)' }}
+            <div key={s.start.player_id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-4 pad-x"
               data-testid="swap">
               <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                <div className="flex items-center gap-2"><span className="w-12 text-xs font-bold uppercase" style={{ color: 'var(--good)' }}>Start</span><PlayerLine p={s.start} /></div>
-                <div className="flex items-center gap-2"><span className="muted w-12 text-xs font-bold uppercase">Bench</span>
+                <div className="flex items-center gap-2"><Do what="Start" tone="over" /><PlayerLine p={s.start} /></div>
+                <div className="flex items-center gap-2"><Do what="Bench" tone="under" />
                   {s.bench ? <PlayerLine p={s.bench} /> : <span className="muted text-sm">empty {s.slot} slot</span>}</div>
               </div>
               <div className="text-right">
@@ -157,18 +160,18 @@ function StartSitCard({ r }: { r: AdvisorReport }) {
 
 function WaiverCard({ w, weeks }: { w: WaiverAdvice; weeks: number[] }) {
   return (
-    <div className="card p-4" data-testid="waiver">
+    <div className="card pad" data-testid="waiver">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1.5">
-          <div className="flex items-center gap-2"><span className="w-12 text-xs font-bold uppercase" style={{ color: 'var(--good)' }}>Add</span><PlayerLine p={w.add} proj={false} /></div>
-          <div className="flex items-center gap-2"><span className="w-12" /><Room r={w} /></div>
+          <div className="flex items-center gap-2"><Do what="+ Add" tone="over" /><PlayerLine p={w.add} proj={false} /></div>
+          <div className="flex items-center gap-2"><Room r={w} /></div>
         </div>
         <div className="text-right text-sm">
           <div>Title <Delta d={w.champion_prob_delta} /></div>
           <div className="muted text-xs">{oddsPct(w.champion_prob_before)} → {oddsPct(w.champion_prob_after)}</div>
         </div>
       </div>
-      <div className="faint mt-2 flex flex-wrap gap-x-4 text-xs">
+      <div className="muted mt-2 flex flex-wrap gap-x-4 text-xs">
         <span><Delta d={w.points_gain} unit="pts" /> over {weeks.length > 1 ? `weeks ${weeks[0]}–${weeks[weeks.length - 1]}` : `week ${weeks[0]}`}</span>
         {w.playoff_prob_delta != null && Math.abs(w.playoff_prob_delta) >= 0.001 && <span>Playoffs <Delta d={w.playoff_prob_delta} /></span>}
         <span className="tabular">By week: {w.weekly.map((x) => `${x.week}: ${x.add != null ? pts(x.add) : x.played ? 'played' : 'bye/out'}`).join(' · ')}</span>
@@ -179,7 +182,7 @@ function WaiverCard({ w, weeks }: { w: WaiverAdvice; weeks: number[] }) {
 
 function StreamRow({ s }: { s: StreamAdvice }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-3" data-testid="stream">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-4 pad-x" data-testid="stream">
       <div className="min-w-0 flex-1 space-y-1">
         <PlayerLine p={s.add} />
         <div className="muted text-xs">instead of {s.current ? `${s.current.name} (${s.current.proj != null ? pts(s.current.proj) : '–'})` : 'nobody'} · {s.drop ? `drop ${s.drop.name}` : s.move_to_ir ? `move ${s.move_to_ir.name} to IR` : 'open spot'}</div>
@@ -191,7 +194,7 @@ function StreamRow({ s }: { s: StreamAdvice }) {
 
 function StashCard({ s }: { s: StashAdvice }) {
   return (
-    <div className="card p-4" data-testid="stash">
+    <div className="card pad" data-testid="stash">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <PlayerLine p={s.player} proj={false} />
@@ -205,7 +208,7 @@ function StashCard({ s }: { s: StashAdvice }) {
           <div className="muted text-xs">{oddsPct(s.champion_prob_before)} → {oddsPct(s.champion_prob_if_returns)}</div>
         </div>
       </div>
-      <p className="mt-2 rounded-lg px-3 py-2 text-xs" style={{ background: 'var(--surface-2)' }}>
+      <p className="mt-2 rounded-xl px-4 py-3 text-xs" style={{ background: 'var(--raised)' }}>
         <strong>Unknown return date.</strong> {s.assumption} When activated, drop {s.drop_when_activated.name}.
       </p>
     </div>
@@ -218,11 +221,11 @@ function Names({ ps }: { ps: AdvisorPlayer[] }) {
 
 function TradeCard({ t }: { t: TwoTeamTrade }) {
   return (
-    <div className="card p-4" data-testid="trade">
+    <div className="card pad" data-testid="trade">
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <span className="font-semibold">with {t.partner.name}</span>
-        {t.partner.owner && t.partner.owner !== t.partner.name && <span className="faint text-xs">({t.partner.owner})</span>}
-        {t.win_win && <span className="rounded-full px-2 py-0.5 text-[11px] font-bold" style={{ background: 'var(--good-soft)', color: 'var(--good)' }}>Win-win</span>}
+        {t.partner.owner && t.partner.owner !== t.partner.name && <span className="muted text-xs">({t.partner.owner})</span>}
+        {t.win_win && <span className="tag tag-over"><Arrow tone="over" /> Win-win</span>}
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <div><div className="eyebrow mb-1.5">You give</div><Names ps={t.give} /></div>
@@ -233,7 +236,7 @@ function TradeCard({ t }: { t: TwoTeamTrade }) {
         <span>Theirs <Delta d={t.them.champion_prob_delta} /></span>
         <span className="muted">Their lineup <Delta d={t.them.sim_points_delta} unit="pts" /></span>
       </div>
-      {t.partner_drops.length > 0 && <p className="faint mt-1 text-xs">They'd need to drop {t.partner_drops.map((p) => p.name).join(', ')}.</p>}
+      {t.partner_drops.length > 0 && <p className="muted mt-1 text-xs">They'd need to drop {t.partner_drops.map((p) => p.name).join(', ')}.</p>}
       <Message text={t.message} />
     </div>
   )
@@ -241,10 +244,10 @@ function TradeCard({ t }: { t: TwoTeamTrade }) {
 
 function ThreeWayCard({ t }: { t: ThreeWayTrade }) {
   return (
-    <div className="card p-4" data-testid="three-way">
+    <div className="card pad" data-testid="three-way">
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <span className="font-semibold">3-way with {t.teams.map((x) => x.name).join(' and ')}</span>
-        {t.win_win && <span className="rounded-full px-2 py-0.5 text-[11px] font-bold" style={{ background: 'var(--good-soft)', color: 'var(--good)' }}>Everyone gains</span>}
+        {t.win_win && <span className="tag tag-over"><Arrow tone="over" /> Everyone gains</span>}
       </div>
       <ol className="space-y-1.5 text-sm">
         {t.moves.map((m) => (
@@ -288,7 +291,7 @@ function ChatPanel({ teamId }: { teamId: string }) {
     } catch (e) {
       const err = e as Error
       const content = err instanceof ApiError && (err.status === 429 || err.status === 503)
-        ? err.message : `Something went wrong: ${err.message}`
+        ? err.message : `something went wrong. ${err.message}`
       setMsgs((m) => [...m, { role: 'assistant', content, error: true }])
     } finally {
       setSending(false)
@@ -296,20 +299,20 @@ function ChatPanel({ teamId }: { teamId: string }) {
   }
 
   return (
-    <aside id="advisor-chat" className="card flex scroll-mt-20 flex-col lg:sticky lg:top-20" style={{ maxHeight: 'calc(100vh - 7rem)' }} aria-label="Ask the Advisor">
-      <div className="border-b px-4 py-3" style={{ borderColor: 'var(--border)' }}>
+    <aside id="advisor-chat" className="card flex scroll-mt-20 flex-col lg:sticky lg:top-28 lg:scroll-mt-28" style={{ maxHeight: 'calc(100svh - 9rem)' }} aria-label="Ask the Advisor">
+      <div className="border-b py-4 pad-x" style={{ borderColor: 'var(--border)' }}>
         <h2 className="font-bold tracking-tight">Ask the Advisor</h2>
-        <p className="faint text-xs">An AI explains the numbers on this page. It can't change your team or send anything.</p>
+        <p className="muted text-xs">An AI explains the numbers on this page. It can't change your team or send anything.</p>
       </div>
-      <div ref={logRef} className="min-h-48 flex-1 space-y-3 overflow-y-auto px-4 py-3" role="log" aria-live="polite">
+      <div ref={logRef} className="min-h-48 flex-1 space-y-3 overflow-y-auto py-4 pad-x" role="log" aria-live="polite">
         {msgs.length === 0 && (
           <div className="space-y-2">
             <p className="muted text-sm">Try one of these:</p>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {SUGGESTIONS.map((s) => (
                 <button key={s} onClick={() => send(s)}
-                  className="rounded-full border px-3 py-1 text-xs font-medium transition-colors hover:bg-[var(--hover)]"
-                  style={{ borderColor: 'var(--border-strong)' }}>{s}</button>
+                  className="rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors hover:bg-[var(--hover)]"
+                  style={{ borderColor: 'var(--border)' }}>{s}</button>
               ))}
             </div>
           </div>
@@ -319,21 +322,21 @@ function ChatPanel({ teamId }: { teamId: string }) {
             <div className="max-w-[90%] rounded-2xl px-3.5 py-2 text-sm whitespace-pre-wrap"
               data-testid={m.role === 'user' ? 'chat-user' : 'chat-reply'}
               style={m.role === 'user'
-                ? { background: 'var(--accent)', color: '#fff' }
+                ? { background: 'var(--border)' }
                 : m.error
-                  ? { background: 'var(--critical-soft)', color: 'var(--critical)' }
-                  : { background: 'var(--surface-2)' }}>
-              {m.content}
-              {m.tools && m.tools.length > 0 && <div className="faint mt-1 text-[11px]">Checked: {m.tools.join(', ')}</div>}
+                  ? { background: 'color-mix(in srgb, var(--danger) 16%, var(--surface))' }
+                  : { background: 'var(--raised)' }}>
+              {m.error && <strong>Error: </strong>}{m.content}
+              {m.tools && m.tools.length > 0 && <div className="muted mt-1 text-xs">Checked: {m.tools.join(', ')}</div>}
             </div>
           </div>
         ))}
         {sending && <div className="muted text-sm" role="status">Thinking…</div>}
       </div>
-      <form className="flex gap-2 border-t p-3" style={{ borderColor: 'var(--border)' }}
+      <form className="flex gap-2 border-t py-4 pad-x" style={{ borderColor: 'var(--border)' }}
         onSubmit={(e) => { e.preventDefault(); send(text) }}>
         <input className="input min-w-0 flex-1" value={text} maxLength={1000} onChange={(e) => setText(e.target.value)}
-          placeholder="e.g. Gibbs or Cook this week?" aria-label="Message the Advisor" />
+          placeholder="Gibbs or Cook?" aria-label="Message the Advisor" />
         <button className="btn" disabled={sending || !text.trim()}>Send</button>
       </form>
     </aside>
@@ -352,7 +355,7 @@ export default function Advisor() {
   const report = useAsync(() => (teamId ? advisorApi.report(teamId) : Promise.resolve(undefined)), [teamId])
 
   const picker = teams.data && (
-    <select className="input font-medium" value={teamId} aria-label="Team"
+    <select className="input max-w-full text-sm font-medium max-sm:min-w-0 max-sm:flex-1" value={teamId} aria-label="Team"
       onChange={(e) => setParams({ team: e.target.value })}>
       {teams.data.teams.map((t) => (
         <option key={t.team_id} value={t.team_id}>{t.name}{t.owner && t.owner !== t.name ? ` (${t.owner})` : ''}</option>
@@ -360,8 +363,7 @@ export default function Advisor() {
     </select>
   )
   const toChat = (
-    <button type="button" className="rounded-lg border px-3 py-2 text-sm font-medium transition-colors hover:bg-[var(--hover)] lg:hidden"
-      style={{ borderColor: 'var(--border-strong)' }}
+    <button type="button" className="btn-quiet lg:hidden"
       onClick={() => document.getElementById('advisor-chat')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
       Ask the Advisor ↓
     </button>
@@ -382,7 +384,8 @@ export default function Advisor() {
     <div>
       {title}
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="min-w-0">
+        {/* A full screen tall while it loads, so the chat below it doesn't get pushed down. */}
+        <div className={`min-w-0 ${r ? '' : 'max-lg:min-h-svh'}`}>
           {report.error && <ErrorBox error={report.error} />}
           {!r && !report.error && <Loading label="Simulating thousands of seasons for every option (the first load takes about 10 seconds)…" rows={8} />}
           {r && <ReportView r={r} />}
@@ -396,7 +399,7 @@ export default function Advisor() {
 function ReportView({ r }: { r: AdvisorReport }) {
   const ss = r.start_sit
   return (
-    <div className="fade-up" data-testid="advisor-report">
+    <div className="fade-in" data-testid="advisor-report">
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <StatTile label="Playoff odds" value={oddsPct(r.odds.playoff_prob)} />
         <StatTile label="Title odds" value={oddsPct(r.odds.champion_prob)} />
@@ -408,7 +411,7 @@ function ReportView({ r }: { r: AdvisorReport }) {
           sub={`${r.roster.open_ir_slots} of ${r.roster.ir_slots} IR open`} />
       </div>
       {r.notes.map((n) => (
-        <p key={n} className="card mb-3 px-4 py-2.5 text-sm" role="note"><span className="muted">Note:</span> {n}</p>
+        <p key={n} className="card pad mb-6 text-sm" role="note"><span className="muted">Note:</span> {n}</p>
       ))}
 
       {!r.best_ball && <StartSitCard r={r} />}
@@ -426,7 +429,7 @@ function ReportView({ r }: { r: AdvisorReport }) {
 
       <Section id="adv-ir" title="IR" sub={`${r.ir.open_slots} open IR slot${r.ir.open_slots === 1 ? '' : 's'}.`}>
         {r.ir.move_to_ir.map((m) => (
-          <div key={m.player.player_id} className="card mb-3 flex flex-wrap items-center gap-3 p-4">
+          <div key={m.player.player_id} className="card pad mb-3 flex flex-wrap items-center gap-3">
             <PlayerLine p={m.player} proj={false} /><span className="muted text-sm">{m.reason}</span>
           </div>
         ))}
@@ -446,10 +449,10 @@ function ReportView({ r }: { r: AdvisorReport }) {
           </div>}
       </Section>
 
-      <p className="faint text-xs">
-        {r.n_sims.toLocaleString()} simulations of week{r.weeks.length === 1 ? '' : 's'} {r.weeks.join(', ')}, seed {r.seed}
+      <p className="muted text-xs">
+        {r.n_sims.toLocaleString()} simulations of week{r.weeks.length === 1 ? '' : 's'} {r.weeks.join(', ')}, seed <code>{r.seed}</code>
         {r.generated_at && <> · computed {new Date(r.generated_at).toLocaleString()}</>}
-        {r.projection_version && <> · model {r.projection_version}</>}.
+        {r.projection_version && <> · model <code>{r.projection_version}</code></>}.
       </p>
     </div>
   )

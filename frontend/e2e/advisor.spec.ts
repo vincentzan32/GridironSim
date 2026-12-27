@@ -74,7 +74,7 @@ test.describe('drafted messages', () => {
     test.skip((await messages.count()) === 0, 'no trade ideas for these teams right now')
 
     const block = messages.first()
-    const text = (await block.locator('p').textContent())!.trim()
+    const text = (await block.locator('blockquote').textContent())!.trim()
     expect(text).toMatch(/^Hey .+!/)
     await block.getByRole('button', { name: 'Copy message' }).click()
     await expect(block.getByRole('button', { name: 'Copied' })).toBeVisible()
@@ -115,7 +115,7 @@ test('chat shows the busy message when the LLM is rate limited', async ({ page }
   await openAdvisor(page)
   const chat = page.getByRole('complementary', { name: 'Ask the Advisor' })
   await chat.getByRole('button', { name: 'Any trade ideas?' }).click()
-  await expect(chat.getByTestId('chat-reply')).toHaveText('Advisor is busy, try again in a minute.')
+  await expect(chat.getByTestId('chat-reply')).toHaveText('Error: Advisor is busy, try again in a minute.')
   // The report itself is unaffected.
   await expect(page.getByTestId('advisor-report')).toBeVisible()
 })

@@ -3,6 +3,7 @@ import { api, type LeagueTeam, type TradeResult, type TradeSide } from '../api'
 import { EmptyState, ErrorBox, Icon, Loading, NotStarted, PageTitle, PositionBadge, SeasonOver } from '../components/ui'
 import { pct, pts, useAsync } from '../hooks'
 import { useLeague } from '../league'
+import { ARROW, changeTone } from '../tones'
 
 export default function Trade() {
   const league = useAsync(() => api.league(), [])
@@ -56,26 +57,26 @@ export default function Trade() {
       <PageTitle eyebrow={league.data.name} title="Trade evaluator"
         sub="Simulates the rest of the season, playoffs included, before and after the trade, with the same random draws in both worlds." />
       {league.data.notes.map((n) => (
-        <p key={n} className="card mb-3 px-4 py-2.5 text-sm" role="note"><span className="muted">Note:</span> {n}</p>
+        <p key={n} className="card pad mb-3 text-sm" role="note"><span className="muted">Note:</span> {n}</p>
       ))}
       {!league.data.trades_open && (
-        <p className="card mb-3 px-4 py-2.5 text-sm" role="note"><span className="muted">Note:</span> your league can't trade right now. You can still see what a trade would have done.</p>
+        <p className="card pad mb-3 text-sm" role="note"><span className="muted">Note:</span> your league can't trade right now. You can still see what a trade would have done.</p>
       )}
       <div className="grid gap-5 md:grid-cols-2">
-        <TeamPicker label="Team A" color="var(--series-1)" teams={teams} value={ta} exclude={tb}
+        <TeamPicker label="Team A" teams={teams} value={ta} exclude={tb}
           onChange={(v) => { setTa(v); setResult(null) }} team={teamA} selected={give[ta]} onToggle={(pid) => toggle(ta, pid)} />
-        <TeamPicker label="Team B" color="var(--series-2)" teams={teams} value={tb} exclude={ta}
+        <TeamPicker label="Team B" teams={teams} value={tb} exclude={ta}
           onChange={(v) => { setTb(v); setResult(null) }} team={teamB} selected={give[tb]} onToggle={(pid) => toggle(tb, pid)} />
       </div>
 
       {/* Trade summary bar */}
-      <div className="card sticky bottom-4 z-20 mt-5 flex flex-wrap items-center gap-4 px-5 py-3.5" style={{ boxShadow: 'var(--shadow-lg)' }}>
+      <div className="card sticky bottom-4 z-20 mt-5 flex flex-wrap items-center gap-4 py-3.5 pad-x" style={{ boxShadow: 'var(--shadow-lg)' }}>
         <div className="min-w-0 flex-1 text-sm">
           {ta && tb && (aGives.length || bGives.length) ? (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span><strong>{teamA?.name}</strong> <span className="muted">gives</span> {aGives.map((p) => nameOf(teamA, p)).join(', ') || <span className="faint">nothing yet</span>}</span>
-              <span className="faint"><Icon.swap /></span>
-              <span><strong>{teamB?.name}</strong> <span className="muted">gives</span> {bGives.map((p) => nameOf(teamB, p)).join(', ') || <span className="faint">nothing yet</span>}</span>
+              <span><strong>{teamA?.name}</strong> <span className="muted">gives</span> {aGives.map((p) => nameOf(teamA, p)).join(', ') || <span className="muted">nothing yet</span>}</span>
+              <span className="muted"><Icon.swap /></span>
+              <span><strong>{teamB?.name}</strong> <span className="muted">gives</span> {bGives.map((p) => nameOf(teamB, p)).join(', ') || <span className="muted">nothing yet</span>}</span>
             </div>
           ) : (
             <span className="muted">Pick two teams, then tick the players each one gives up.</span>
@@ -89,11 +90,11 @@ export default function Trade() {
       {err && <div className="mt-5"><ErrorBox error={err} /></div>}
       {busy && !result && <div className="mt-5"><Loading label="Simulating the rest of the season, twice…" rows={3} /></div>}
       {result && (
-        <div className="fade-up mt-6">
+        <div className="fade-in mt-6">
           <h2 className="mb-3 text-lg font-bold tracking-tight">Result</h2>
           <div className="grid gap-5 md:grid-cols-2">
-            <SideResult side={result.team_a} color="var(--series-1)" />
-            <SideResult side={result.team_b} color="var(--series-2)" />
+            <SideResult side={result.team_a} />
+            <SideResult side={result.team_b} />
           </div>
           <p className="muted mt-3 text-xs">
             {result.n_sims.toLocaleString()} simulations of week{result.weeks.length === 1 ? '' : 's'} {result.weeks.join(', ')}. Lineups are set by projection each week.
@@ -112,14 +113,13 @@ export default function Trade() {
   )
 }
 
-function TeamPicker({ label, color, teams, value, exclude, onChange, team, selected, onToggle }: {
-  label: string; color: string; teams: LeagueTeam[]; value: string; exclude: string; onChange: (v: string) => void
+function TeamPicker({ label, teams, value, exclude, onChange, team, selected, onToggle }: {
+  label: string; teams: LeagueTeam[]; value: string; exclude: string; onChange: (v: string) => void
   team?: LeagueTeam; selected?: Set<string>; onToggle: (pid: string) => void
 }) {
   return (
-    <div className="card relative overflow-hidden">
-      <div className="absolute inset-x-0 top-0 h-1" style={{ background: color }} aria-hidden />
-      <div className="p-4 pb-3">
+    <div className="card overflow-hidden">
+      <div className="pt-5 pb-3 pad-x">
         <div className="eyebrow mb-2">{label}</div>
         <select className="input w-full font-medium" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}>
           <option value="">Choose a team…</option>
@@ -129,23 +129,22 @@ function TeamPicker({ label, color, teams, value, exclude, onChange, team, selec
         </select>
       </div>
       {team && (
-        <ul className="max-h-[440px] overflow-auto px-2 pb-2 text-sm">
+        <ul className="inset-focus max-h-[440px] overflow-y-auto px-2.5 pb-2.5 text-sm sm:px-3.5">
           {team.roster.map((p) => {
             const on = selected?.has(p.player_id) ?? false
             return (
               <li key={p.player_id}>
-                <label className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 transition-colors hover:bg-[var(--hover)]"
-                  style={on ? { background: `color-mix(in srgb, ${color} 13%, transparent)` } : undefined}>
+                <label className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 transition-colors hover:bg-[var(--hover)] has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-[var(--primary)]"
+                  style={on ? { background: 'var(--primary-soft)' } : undefined}>
                   <input type="checkbox" className="sr-only" checked={on} onChange={() => onToggle(p.player_id)} />
-                  <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-md border text-white"
-                    style={on ? { background: color, borderColor: color } : { borderColor: 'var(--border-strong)' }} aria-hidden>
+                  <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-md border text-[var(--on-primary)]"
+                    style={on ? { background: 'var(--primary)', borderColor: 'var(--primary)' } : { borderColor: 'var(--muted)' }} aria-hidden>
                     {on && <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3.5} strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 5 5L20 7" /></svg>}
                   </span>
                   <PositionBadge pos={p.position} />
                   <span className="truncate font-medium">{p.name}</span>
-                  {p.out_this_week && <span className="rounded px-1.5 py-px text-[10px] font-bold"
-                    style={{ background: 'var(--critical-soft)', color: 'var(--critical)' }}>OUT</span>}
-                  <span className="faint tabular ml-auto shrink-0 text-xs">{p.next_week_mean != null ? `${pts(p.next_week_mean)} proj` : 'no proj'}</span>
+                  {p.out_this_week && <span className="tag tag-danger">Out</span>}
+                  <span className="muted tabular ml-auto shrink-0 text-xs">{p.next_week_mean != null ? `${pts(p.next_week_mean)} proj` : 'no proj'}</span>
                 </label>
               </li>
             )
@@ -157,20 +156,15 @@ function TeamPicker({ label, color, teams, value, exclude, onChange, team, selec
 }
 
 function Delta({ value, fmt }: { value: number; fmt: (v: number) => string }) {
-  const up = value > 0.0005
-  const down = value < -0.0005
+  const tone = changeTone(value, 0.0005)
   return (
-    <span className="tabular inline-flex items-center rounded-md px-1.5 py-px text-xs font-bold whitespace-nowrap"
-      style={{
-        color: up ? 'var(--good)' : down ? 'var(--critical)' : 'var(--text-secondary)',
-        background: up ? 'var(--good-soft)' : down ? 'var(--critical-soft)' : 'var(--surface-2)',
-      }}>
-      {up ? '▲ +' : down ? '▼ −' : '±'}{fmt(Math.abs(value))}
+    <span className={`tag tabular ${tone === 'neutral' ? '' : `tag-${tone}`}`}>
+      {tone === 'neutral' ? '±' : `${ARROW[tone]} ${tone === 'over' ? '+' : '−'}`}{fmt(Math.abs(value))}
     </span>
   )
 }
 
-function SideResult({ side, color }: { side: TradeSide; color: string }) {
+function SideResult({ side }: { side: TradeSide }) {
   const stats = [
     side.champion_prob_after != null && side.champion_prob_before != null && {
       label: 'Title odds', after: pct(side.champion_prob_after, 1), before: pct(side.champion_prob_before, 1),
@@ -186,15 +180,14 @@ function SideResult({ side, color }: { side: TradeSide; color: string }) {
     },
   ].filter(Boolean) as { label: string; after: string; before: string; delta: number; fmt: (v: number) => string }[]
   return (
-    <div className="card relative overflow-hidden p-4 sm:p-5">
-      <div className="absolute inset-x-0 top-0 h-1" style={{ background: color }} aria-hidden />
+    <div className="card pad">
       <h3 className="font-semibold">{side.name}</h3>
       <dl className="mt-4 grid gap-2 sm:gap-3" style={{ gridTemplateColumns: `repeat(${stats.length}, minmax(0, 1fr))` }}>
         {stats.map((s) => (
-          <div key={s.label} className="rounded-xl px-2.5 py-2.5 sm:px-3.5 sm:py-3" style={{ background: 'var(--surface-2)' }}>
-            <dt className="eyebrow">{s.label}</dt>
+          <div key={s.label} className="rounded-xl px-2.5 py-2.5 sm:px-3.5 sm:py-3" style={{ background: 'var(--raised)' }}>
+            <dt className="eyebrow max-sm:tracking-normal max-sm:normal-case">{s.label}</dt>
             <dd className="tabular mt-1 text-xl font-bold tracking-tight sm:text-2xl">{s.after}</dd>
-            <dd className="mt-1 flex flex-wrap items-center gap-1.5 text-xs"><Delta value={s.delta} fmt={s.fmt} /> <span className="faint">from {s.before}</span></dd>
+            <dd className="mt-1 flex flex-wrap items-center gap-1.5 text-xs"><Delta value={s.delta} fmt={s.fmt} /> <span className="muted">from {s.before}</span></dd>
           </div>
         ))}
       </dl>

@@ -23,7 +23,7 @@ export class PageGuard extends Component<{ page: string; children: ReactNode }, 
     return (
       <EmptyState icon={<Icon.alert />} title="This page ran into a problem">
         <p>The rest of the site still works.</p>
-        <button type="button" className="mt-3 font-semibold underline" onClick={() => location.reload()}>Reload the page</button>
+        <button type="button" className="link mt-3" onClick={() => location.reload()}>Reload the page</button>
       </EmptyState>
     )
   }

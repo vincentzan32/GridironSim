@@ -114,8 +114,8 @@ async function main() {
   try {
     for (const s of shots) {
       const page = await browser.newPage(s.phone
-        ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'light' }
-        : { viewport: { width: 1280, height: s.h }, colorScheme: 'light' })
+        ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
+        : { viewport: { width: 1280, height: s.h } })
       await page.goto(`http://localhost:${WEB}${s.url}`)
       if (s.before) await s.before(page)
       await page.locator(s.wait).first().waitFor({ timeout: 120_000 })
@@ -126,6 +126,12 @@ async function main() {
       await page.close()
       console.log('saved', s.file)
     }
+    // The picture shown when a link to the site is shared.
+    const card = await browser.newPage({ viewport: { width: 1200, height: 630 } })
+    await card.goto(`file://${path.join(frontend, 'scripts', 'preview.html')}`)
+    await card.waitForTimeout(500)
+    await card.screenshot({ path: path.join(frontend, 'public', 'preview.png') })
+    console.log('saved preview.png')
   } finally {
     await browser.close()
   }

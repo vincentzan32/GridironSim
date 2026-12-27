@@ -17,7 +17,7 @@ export default function Rankings() {
   const meta = useAsync(() => api.meta(), [])
   const [week, setWeek] = useState<number | undefined>()
   const [show, setShow] = useState<OwnerFilter>('all')
-  const owners = useOwners().data
+  const { data: owners, loading: ownersLoading } = useOwners()
   const { scoring } = useLeague()
   // Filtering by owner happens here, so fetch deeper when it's on: the top 150 overall
   // might hold only a handful of free agents.
@@ -44,12 +44,13 @@ export default function Rankings() {
   const controls = (
     <>
       <Segmented label="Position" options={POSITIONS} value={pos} onChange={setPos} />
-      <OwnerFilterSelect owners={owners} value={show} onChange={setShow} />
-      <select className="input text-sm font-medium" value={rest ? 'rest' : shownWeek ?? ''} aria-label="Week"
+      <OwnerFilterSelect owners={owners} loading={ownersLoading} value={show} onChange={setShow} />
+      <select className="input w-40 text-sm font-medium max-sm:min-w-0 max-sm:flex-1" value={rest ? 'rest' : shownWeek ?? ''} aria-label="Week"
         onChange={(e) => {
           setRest(e.target.value === 'rest')
           if (e.target.value !== 'rest') setWeek(Number(e.target.value))
         }}>
+        {!weeks.length && <option value="">This week</option>}
         {weeks.map((w) => <option key={w} value={w}>Week {w}</option>)}
         {weeks.length > 1 && <option value="rest">Rest of season</option>}
       </select>
@@ -67,61 +68,61 @@ export default function Rankings() {
       {proj.error && <ErrorBox error={proj.error} />}
       {!proj.data && !proj.error && <Loading label="Loading projections…" rows={10} />}
       {proj.data && (
-        <div className="card overflow-hidden transition-opacity" style={{ opacity: proj.loading ? 0.55 : 1 }}>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3" style={{ borderColor: 'var(--border)' }}>
-            <span className="muted text-sm"><strong className="text-[var(--text-primary)]">{rows.length}</strong> players</span>
+        <div className="card overflow-hidden refreshing" data-loading={proj.loading}>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b py-3 pad-x" style={{ borderColor: 'var(--border)' }}>
+            <span className="muted text-sm"><strong className="text-[var(--text)]">{rows.length}</strong> players</span>
             {bars && <RangeKey />}
           </div>
-          <div className="overflow-x-auto sm:max-h-[70vh] sm:overflow-auto">
-            <table className="data-table">
+          <div className="sm:max-h-[70vh] sm:overflow-y-auto">
+            <table className="data-table edge">
               <thead>
                 <tr>
-                  <th className="w-12 py-2.5 pr-2 pl-5">#</th>
+                  <th className="w-10 py-2.5 pr-2 sm:w-14">#</th>
                   <th className="px-2 py-2.5">Player</th>
                   {owners && !phone && <th className="px-2 py-2.5">Manager</th>}
                   {!phone && <th className="px-2 py-2.5">Opp</th>}
-                  <th className="py-2.5 pr-4 pl-2 text-right sm:pr-2">Proj</th>
-                  <th className="hidden px-2 py-2.5 text-right sm:table-cell">Floor–ceiling</th>
-                  <th className="hidden px-5 py-1 lg:table-cell"><span className="sr-only">Range</span><RangeAxis domain={domain} width={BAR_W} /></th>
+                  <th className="py-2.5 pl-2 text-right end-sm sm:pr-2">Proj</th>
+                  <th className="hidden py-2.5 pl-2 text-right sm:table-cell end-lg lg:pr-2">Floor–ceiling</th>
+                  <th className="hidden py-1 pl-4 lg:table-cell"><span className="sr-only">Range</span><RangeAxis domain={domain} width={BAR_W} /></th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((r, i) => (
                   <tr key={r.player_id}>
-                    <td className="faint tabular py-2 pr-2 pl-5 text-xs font-semibold">{i + 1}</td>
+                    <td className="muted tabular py-2 pr-2 text-xs font-semibold">{i + 1}</td>
                     <td className="px-2 py-2">
                       <span className="flex items-center gap-2.5">
                         <PositionBadge pos={r.position} />
                         {phone ? (
                           <span className="min-w-0">
-                            <Link to={`/player/${r.player_id}`} className="font-semibold hover:text-[var(--accent)]">{r.name}</Link> <InjuryTag status={r.injury} /> <GameTag game={r.game} /> <WindTag mph={r.wind} />
-                            <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-                              <span className="faint text-xs font-medium">{r.team}{r.opponent ? ` ${versus(r)}` : ''}</span>
+                            <Link to={`/player/${r.player_id}`} className="font-semibold hover:text-[var(--primary)] hover:underline">{r.name}</Link> <InjuryTag status={r.injury} /> <GameTag game={r.game} /> <WindTag mph={r.wind} />
+                            <span className="mt-0.5 flex min-h-[18px] flex-wrap items-center gap-x-2 gap-y-1">
+                              <span className="muted text-xs font-medium">{r.team}{r.opponent ? ` ${versus(r)}` : ''}</span>
                               {owners && <OwnerTag owners={owners} playerId={r.player_id} />}
                             </span>
                           </span>
                         ) : (
                           <>
-                            <Link to={`/player/${r.player_id}`} className="font-semibold hover:text-[var(--accent)]">{r.name}</Link> <InjuryTag status={r.injury} /> <GameTag game={r.game} /> <WindTag mph={r.wind} />
-                            <span className="faint text-xs font-medium">{r.team}</span>
+                            <Link to={`/player/${r.player_id}`} className="font-semibold hover:text-[var(--primary)] hover:underline">{r.name}</Link> <InjuryTag status={r.injury} /> <GameTag game={r.game} /> <WindTag mph={r.wind} />
+                            <span className="muted text-xs font-medium">{r.team}</span>
                           </>
                         )}
                       </span>
                     </td>
                     {owners && !phone && <td className="px-2 py-2"><OwnerTag owners={owners} playerId={r.player_id} /></td>}
                     {!phone && <td className="muted px-2 py-2 text-xs font-medium whitespace-nowrap">{r.opponent ? versus(r) : '–'}</td>}
-                    <td className="tabular py-2 pr-4 pl-2 text-right text-[15px] font-bold sm:pr-2">
+                    <td className="tabular py-2 pl-2 text-right text-[15px] font-bold end-sm sm:pr-2">
                       {pts(r.mean)}
                       {phone && (
-                        <span className="muted block text-[11px] font-medium whitespace-nowrap" title="80% of outcomes">
+                        <span className="muted block text-xs font-medium whitespace-nowrap" title="80% of outcomes">
                           {pts(r.quantiles['0.10'])}–{pts(r.quantiles['0.90'])}
                         </span>
                       )}
                     </td>
-                    <td className="muted tabular hidden px-2 py-2 text-right text-xs whitespace-nowrap sm:table-cell">
+                    <td className="muted tabular hidden py-2 pl-2 text-right text-xs whitespace-nowrap sm:table-cell end-lg lg:pr-2">
                       {pts(r.quantiles['0.10'])}–{pts(r.quantiles['0.90'])}
                     </td>
-                    <td className="hidden px-5 py-1 lg:table-cell">
+                    <td className="hidden py-1 pl-4 lg:table-cell">
                       <RangeBar q={r.quantiles} mean={r.mean} domain={domain} width={BAR_W} label={r.name ?? undefined} />
                     </td>
                   </tr>
@@ -158,28 +159,28 @@ function RestOfSeason({ position, limit, show, controls }: {
       {error && <ErrorBox error={error} />}
       {!data && !error && <Loading label="Loading projections…" rows={10} />}
       {data && (
-        <div className="card overflow-hidden transition-opacity" style={{ opacity: loading ? 0.55 : 1 }}>
-          <div className="overflow-x-auto sm:max-h-[70vh] sm:overflow-auto">
-            <table className="data-table">
+        <div className="card overflow-hidden refreshing" data-loading={loading}>
+          <div className="sm:max-h-[70vh] sm:overflow-y-auto">
+            <table className="data-table edge">
               <thead>
                 <tr>
-                  <th className="w-12 py-2.5 pr-2 pl-5">#</th>
+                  <th className="w-10 py-2.5 pr-2 sm:w-14">#</th>
                   <th className="px-2 py-2.5">Player</th>
                   {owners && !phone && <th className="px-2 py-2.5">Manager</th>}
                   {weekly && data.weeks.map((w) => <th key={w} className="px-2 py-2.5 text-right">Wk {w}</th>)}
-                  <th className="px-2 py-2.5 text-right">Per game</th>
-                  <th className="py-2.5 pr-5 pl-2 text-right">Total</th>
+                  <th className="px-2 py-2.5 text-right max-[374px]:hidden">Per game</th>
+                  <th className="py-2.5 pl-2 text-right">Total</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((r, i) => (
                   <tr key={r.player_id}>
-                    <td className="faint tabular py-2 pr-2 pl-5 text-xs font-semibold">{i + 1}</td>
+                    <td className="muted tabular py-2 pr-2 text-xs font-semibold">{i + 1}</td>
                     <td className="px-2 py-2">
                       <span className="flex items-center gap-2.5">
                         <PositionBadge pos={r.position} />
                         <span className="min-w-0">
-                          <Link to={`/player/${r.player_id}`} className="font-semibold hover:text-[var(--accent)]">{r.name}</Link> <InjuryTag status={r.injury} /> <span className="faint text-xs font-medium">{r.team}</span>
+                          <Link to={`/player/${r.player_id}`} className="font-semibold hover:text-[var(--primary)] hover:underline">{r.name}</Link> <InjuryTag status={r.injury} /> <span className="muted text-xs font-medium">{r.team}</span>
                           {phone && owners && <span className="mt-0.5 block"><OwnerTag owners={owners} playerId={r.player_id} /></span>}
                         </span>
                       </span>
@@ -188,8 +189,8 @@ function RestOfSeason({ position, limit, show, controls }: {
                     {weekly && r.weeks.map((p, j) => (
                       <td key={data.weeks[j]} className="muted tabular px-2 py-2 text-right text-sm">{p == null ? '–' : pts(p)}</td>
                     ))}
-                    <td className="muted tabular px-2 py-2 text-right text-sm">{pts(r.per_game)}</td>
-                    <td className="tabular py-2 pr-5 pl-2 text-right text-[15px] font-bold">{pts(r.total)}</td>
+                    <td className="muted tabular px-2 py-2 text-right text-sm max-[374px]:hidden">{pts(r.per_game)}</td>
+                    <td className="tabular py-2 pl-2 text-right text-[15px] font-bold">{pts(r.total)}</td>
                   </tr>
                 ))}
                 {rows.length === 0 && (

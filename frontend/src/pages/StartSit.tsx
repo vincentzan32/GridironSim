@@ -3,11 +3,11 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api, type PlayerHit, type Projection, type StartOptions } from '../api'
 import calibration from '../calibration.json'
 import { RangeAxis, RangeBar, RangeKey, WinSplit } from '../components/charts'
-import { EmptyState, ErrorBox, GameTag, Icon, InjuryTag, Loading, PageTitle, PlayerSearch, PositionBadge, WindTag } from '../components/ui'
+import { Arrow, EmptyState, ErrorBox, GameTag, Icon, InjuryTag, Loading, PageTitle, PlayerSearch, PositionBadge, WindTag } from '../components/ui'
 import { pct, pts, useAsync, useWidth, versus } from '../hooks'
 import { useLeague } from '../league'
+import { callTone, certainty, fill } from '../tones'
 
-const BAR_W = 380
 const LABEL_W = 160 // the name column beside the bars (w-40); on narrow cards names go above
 const SLOTS = ['a', 'b', 'c', 'd', 'e'] as const
 type SlotKey = (typeof SLOTS)[number]
@@ -53,22 +53,22 @@ export default function StartSit() {
   const confidence = edge < 0.55 ? 'Coin flip' : edge < 0.65 ? 'Slight edge' : edge < 0.8 ? 'Clear edge' : 'Easy call'
   const [rangesRef, rangesW] = useWidth()
   const stacked = rangesW < LABEL_W + 300
-  const barW = stacked ? rangesW : Math.min(BAR_W, rangesW - LABEL_W)
+  const barW = stacked ? rangesW : rangesW - LABEL_W
 
   return (
     <div>
       <PageTitle eyebrow={meta.data ? `Week ${meta.data.next_week}` : undefined} title="Start / Sit"
         sub="Who scores more this week? Each player's projected outcome range is simulated 10,000 times, head to head." />
-      <div className="card mb-6 p-5">
+      <div className="card pad mb-5">
       <div className="grid items-end gap-4 sm:grid-cols-[1fr_auto_1fr]">
-        <Slot color="var(--series-1)" label="Player A">
+        <Slot label="Player A">
           <PlayerSearch value={hitA} onSelect={(p) => setSlot('a', p)} onClear={() => setSlot('a', null)}
-            week={meta.data?.next_week} placeholder="Search a player…" accent={hitA ? 'var(--series-1)' : undefined} />
+            week={meta.data?.next_week} placeholder="Search a player…" />
         </Slot>
-        <span className="faint hidden pb-2.5 text-xs font-bold sm:block">VS</span>
-        <Slot color="var(--series-2)" label="Player B">
+        <span className="muted hidden pb-2.5 text-xs font-bold sm:block">VS</span>
+        <Slot label="Player B">
           <PlayerSearch value={hitB} onSelect={(p) => setSlot('b', p)} onClear={() => setSlot('b', null)}
-            week={meta.data?.next_week} placeholder="Search a player…" accent={hitB ? 'var(--series-2)' : undefined} />
+            week={meta.data?.next_week} placeholder="Search a player…" />
         </Slot>
       </div>
       {(extras.length > 0 || adding) && (
@@ -83,7 +83,7 @@ export default function StartSit() {
         </div>
       )}
       {a && b && free && !adding && (
-        <button type="button" className="mt-4 text-sm font-semibold underline-offset-2 hover:underline" style={{ color: 'var(--accent-ink)' }}
+        <button type="button" className="link mt-4 text-sm"
           onClick={() => setAdding(true)}>+ Add another player</button>
       )}
       {free && <MyPlayers taken={chosen} onPick={(p) => setSlot(free, p)} />}
@@ -95,39 +95,38 @@ export default function StartSit() {
       {a && b && !many && !r && !res.error && <Loading label="Simulating 10,000 games…" rows={3} />}
       {(!a || !b) && (
         <EmptyState icon={<Icon.compare />} title={!a && !b ? 'Pick two players to compare' : 'Pick one more player'}>
-          Search by any part of a name: "jsn", "amonra" and "chase" all work. Only players with a game this week are listed.
+          Search by any part of a name: “jsn”, “amonra” and “chase” all work. Only players with a game this week are listed.
         </EmptyState>
       )}
       {!many && r && pick && other && (
-        <div className="space-y-5 transition-opacity" style={{ opacity: res.loading ? 0.55 : 1 }}>
-          <section className="card p-5 sm:p-6">
+        <div className="space-y-5 refreshing" data-loading={res.loading}>
+          <section className="card pad">
             <div className="eyebrow">{pick.game ? 'Projected higher, but already kicked off' : 'Start'}</div>
             <h2 className="mt-1 flex flex-wrap items-center gap-3 text-3xl font-bold tracking-tight">
               {pick.name}
-              <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold tracking-normal"
-                style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>{confidence}</span>
+              <span className={`tag tracking-normal ${edge >= 0.8 ? 'tag-accent' : ''}`}>{edge >= 0.8 && '★ '}{confidence}</span>
             </h2>
             <p className="muted mt-1.5 text-sm">
-              Outscores {other.name} in <strong className="text-[var(--text-primary)]">{pct(edge, 1)}</strong> of
+              Outscores {other.name} in <strong className="text-[var(--text)]">{pct(edge, 1)}</strong> of
               simulations, by {pts(Math.abs(r.margin.mean))} points on average.
             </p>
             <div className="mt-6">
-              <WinSplit a={{ name: r.a.name ?? 'A', p: r.p_a, color: 'var(--series-1)' }}
-                b={{ name: r.b.name ?? 'B', p: r.p_b, color: 'var(--series-2)' }} />
+              <WinSplit a={{ name: r.a.name ?? 'A', p: r.p_a }}
+                b={{ name: r.b.name ?? 'B', p: r.p_b }} />
             </div>
             <TrackRecord p={edge} />
           </section>
 
           {(r.a.game || r.b.game) && (
-            <p className="card px-5 py-4 text-sm" role="note"><strong>{r.a.game && r.b.game ? 'Both games have started.' : 'Too late for one of these.'}</strong>{' '}
+            <p className="card pad text-sm" role="note"><strong>{r.a.game && r.b.game ? 'Both games have started.' : 'Too late for one of these.'}</strong>{' '}
               <span className="muted">{[r.a, r.b].filter((p) => p.game).map((p) => p.name).join(' and ')} already kicked off. These are the numbers from before kickoff.</span></p>
           )}
           <div className="grid gap-5 md:grid-cols-2">
-            <PlayerCard p={r.a} prob={r.p_a} color="var(--series-1)" winner={aWins} />
-            <PlayerCard p={r.b} prob={r.p_b} color="var(--series-2)" winner={!aWins} />
+            <PlayerCard p={r.a} prob={r.p_a} winner={aWins} />
+            <PlayerCard p={r.b} prob={r.p_b} winner={!aWins} />
           </div>
 
-          <section className="card p-5 sm:p-6">
+          <section className="card pad">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <h3 className="font-semibold">Outcome ranges</h3>
               <RangeKey />
@@ -135,13 +134,10 @@ export default function StartSit() {
             <div ref={rangesRef}>
               {rangesW > 0 && <>
                 <div className={stacked ? '' : 'ml-40'}><RangeAxis domain={domain} width={barW} /></div>
-                {[{ p: r.a, color: 'var(--series-1)' }, { p: r.b, color: 'var(--series-2)' }].map(({ p, color }) => (
+                {[r.a, r.b].map((p) => (
                   <div key={p.player_id} className={stacked ? 'mt-2' : 'flex items-center'}>
-                    <span className={`flex min-w-0 items-center gap-2 text-sm ${stacked ? '' : 'w-40 shrink-0'}`}>
-                      <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: color }} aria-hidden />
-                      <span className="truncate font-medium">{p.name}</span>
-                    </span>
-                    <RangeBar q={p.quantiles} mean={p.mean} domain={domain} width={barW} color={color} label={p.name ?? undefined} />
+                    <span className={`block truncate text-sm font-medium ${stacked ? '' : 'w-40 shrink-0 pr-3'}`}>{p.name}</span>
+                    <RangeBar q={p.quantiles} mean={p.mean} domain={domain} width={barW} label={p.name ?? undefined} />
                   </div>
                 ))}
               </>}
@@ -162,8 +158,8 @@ function Options({ o, loading }: { o: StartOptions; loading: boolean }) {
   const all = o.players.map((x) => x.projection)
   const domain: [number, number] = [Math.min(0, ...all.map((p) => p.quantiles['0.10'])), Math.max(...all.map((p) => p.quantiles['0.90'])) * 1.05]
   return (
-    <div className="space-y-5 transition-opacity" style={{ opacity: loading ? 0.55 : 1 }} data-testid="start-options">
-      <section className="card p-5 sm:p-6">
+    <div className="space-y-5 refreshing" data-loading={loading} data-testid="start-options">
+      <section className="card pad">
         <div className="eyebrow">Start</div>
         <h2 className="mt-1 text-3xl font-bold tracking-tight">{best?.name ?? 'Too late'}</h2>
         <p className="muted mt-1.5 text-sm">
@@ -173,7 +169,7 @@ function Options({ o, loading }: { o: StartOptions; loading: boolean }) {
                 {best.mean - next.mean < 1 && ' That is close enough to go with your gut.'}</>}
         </p>
       </section>
-      <section className="card p-5 sm:p-6">
+      <section className="card pad">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h3 className="font-semibold">By projection</h3>
           <RangeKey />
@@ -182,23 +178,23 @@ function Options({ o, loading }: { o: StartOptions; loading: boolean }) {
           {width > 0 && o.players.map(({ projection: p, p_top }, i) => (
             <li key={p.player_id} className="py-3 first:pt-0 last:pb-0">
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                <span className="faint tabular w-4 text-sm font-semibold">{i + 1}</span>
+                <span className="muted tabular w-4 text-sm font-semibold">{i + 1}</span>
                 <PositionBadge pos={p.position} />
                 <span className="font-semibold">{p.name}</span>
-                <span className="faint text-xs font-medium">{p.team} {versus(p)}</span>
+                <span className="muted text-xs font-medium">{p.team} {versus(p)}</span>
                 <InjuryTag status={p.injury} />
                 <GameTag game={p.game} />
-        <WindTag mph={p.wind} />
+                <WindTag mph={p.wind} />
                 <span className="tabular ml-auto text-sm"><strong>{pts(p.mean)}</strong> <span className="muted">proj · best of these {pct(p_top)}</span></span>
               </div>
-              <RangeBar q={p.quantiles} mean={p.mean} domain={domain} width={width} color="var(--series-1)" label={p.name ?? undefined} />
+              <RangeBar q={p.quantiles} mean={p.mean} domain={domain} width={width} label={p.name ?? undefined} />
             </li>
           ))}
         </ol>
         {width > 0 && <RangeAxis domain={domain} width={width} />}
       </section>
       {all.some((p) => p.game) && (
-        <p className="card px-5 py-4 text-sm" role="note"><span className="muted">{all.filter((p) => p.game).map((p) => p.name).join(' and ')} already kicked off. These are the numbers from before kickoff.</span></p>
+        <p className="card pad text-sm" role="note"><span className="muted">{all.filter((p) => p.game).map((p) => p.name).join(' and ')} already kicked off. These are the numbers from before kickoff.</span></p>
       )}
     </div>
   )
@@ -209,27 +205,33 @@ function TrackRecord({ p }: { p: number }) {
   const band = calibration.bands.findLast((b) => p >= b.band)
   if (!band) return null
   return (
-    <p className="faint mt-4 text-xs">In past seasons, calls about this confident were right {pct(band.did)} of the time. <Link to="/accuracy" className="underline">How we check</Link></p>
+    <p className="muted mt-4 text-xs">In past seasons, calls about this confident were right {pct(band.did)} of the time. <Link to="/accuracy" className="link">How we check</Link></p>
   )
 }
 
-/** Your own roster as one-tap choices, best projection first. */
+/** Your own roster as one-tap choices, best projection first. The box is the same height
+ *  before, during and after loading, so nothing under it moves. */
 function MyPlayers({ taken, onPick }: { taken: string[]; onPick: (p: PlayerHit) => void }) {
-  const { myTeamId } = useLeague()
+  const { myTeamId, ownersLoading, ownersError } = useLeague()
   const league = useAsync(() => (myTeamId ? api.league() : Promise.resolve(undefined)), [myTeamId])
+  if (ownersError || league.error) return null // the league button in the header says what's wrong
+  const loading = ownersLoading || (!!myTeamId && !league.data)
   const mine = league.data?.teams.find((t) => t.team_id === myTeamId)?.roster
-    .filter((p) => p.next_week_mean != null && !p.out_this_week && !p.game && !taken.includes(p.player_id))
-  if (!mine?.length) return null
+    .filter((p) => p.next_week_mean != null && !p.out_this_week && !p.game && !taken.includes(p.player_id)) ?? []
   return (
-    <div className="mt-4 flex flex-wrap items-center gap-1.5" data-testid="my-players">
-      <span className="eyebrow mr-1">Your team</span>
-      {mine.map((p) => (
-        <button key={p.player_id} type="button" className="flex items-center gap-1.5 rounded-full border py-1 pr-2.5 pl-1 text-xs font-medium transition-colors hover:bg-[var(--hover)]"
-          style={{ borderColor: 'var(--border-strong)' }}
-          onClick={() => onPick({ player_id: p.player_id, name: p.name ?? p.player_id, position: p.position ?? '', team: p.team })}>
-          <PositionBadge pos={p.position ?? ''} />{p.name}
-        </button>
-      ))}
+    <div className="mt-5" data-testid="my-players">
+      <div className="eyebrow mb-2">Your team</div>
+      <div className="inset-focus flex h-[6.5rem] flex-wrap content-start items-center gap-2 overflow-y-auto sm:h-[4.25rem]">
+        {loading ? <span className="muted text-sm">Loading your players…</span>
+          : !mine.length && <span className="muted text-sm">{myTeamId ? 'None of your players are still to play this week.' : 'Choose your team with the league button at the top, and your players show up here.'}</span>}
+        {mine.map((p) => (
+          <button key={p.player_id} type="button" className="flex items-center gap-1.5 rounded-full border py-1 pr-3 pl-1.5 text-xs font-semibold transition-colors hover:bg-[var(--hover)]"
+            style={{ borderColor: 'var(--border)' }}
+            onClick={() => onPick({ player_id: p.player_id, name: p.name ?? p.player_id, position: p.position ?? '', team: p.team })}>
+            <PositionBadge pos={p.position ?? ''} />{p.name}
+          </button>
+        ))}
+      </div>
     </div>
   )
 }
@@ -244,19 +246,18 @@ function ExtraSlot({ id, picked, week, onSelect, onClear }: {
   )
 }
 
-function PlayerCard({ p, prob, color, winner }: { p: Projection; prob: number; color: string; winner: boolean }) {
+function PlayerCard({ p, prob, winner }: { p: Projection; prob: number; winner: boolean }) {
   return (
-    <section className="card relative overflow-hidden p-5">
-      <div className="absolute inset-x-0 top-0 h-1" style={{ background: color }} aria-hidden />
-      <div className="flex items-center gap-2.5">
+    <section className="card pad relative overflow-hidden">
+      <div className="absolute inset-x-0 top-0 h-1" style={{ background: fill(callTone(prob), certainty(prob)) }} aria-hidden />
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
         <PositionBadge pos={p.position} />
         <span className="font-semibold">{p.name}</span>
-        <span className="faint text-xs font-medium">{p.team} {versus(p)}</span>
+        <span className="muted text-xs font-medium">{p.team} {versus(p)}</span>
         <InjuryTag status={p.injury} />
         <GameTag game={p.game} />
         <WindTag mph={p.wind} />
-        {winner && !p.game && <span className="ml-auto rounded-full px-2 py-0.5 text-[11px] font-bold"
-          style={{ background: 'var(--good-soft)', color: 'var(--good)' }}>START</span>}
+        {winner && !p.game && <span className="tag tag-over ml-auto"><Arrow tone="over" /> Start</span>}
       </div>
       <div className="mt-4 grid grid-cols-3 gap-3">
         <Stat label="Projected" value={pts(p.mean)} />
@@ -289,12 +290,10 @@ function useHit(id: string | null, picked: Record<string, PlayerHit>): PlayerHit
   return known ?? fetched.data ?? null
 }
 
-function Slot({ color, label, children }: { color?: string; label: string; children: React.ReactNode }) {
+function Slot({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="min-w-0">
-      <div className="eyebrow mb-2 flex items-center gap-1.5">
-        {color && <span className="h-2 w-2 rounded-full" style={{ background: color }} aria-hidden />}{label}
-      </div>
+      <div className="eyebrow mb-2">{label}</div>
       {children}
     </div>
   )

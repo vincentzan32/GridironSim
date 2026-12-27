@@ -6,31 +6,29 @@ import { ownerOf, type OwnerFilter } from '../owners'
 export function OwnerTag({ owners, playerId, long = false }: { owners: Owners | undefined; playerId: string; long?: boolean }) {
   const o = ownerOf(owners, playerId)
   if (!o) return null
-  const base = 'inline-flex max-w-44 shrink-0 items-center truncate rounded-full px-2 py-0.5 text-[11px] font-medium leading-4'
+  const base = 'tag !block w-fit shrink-0 truncate ' + (long ? 'max-w-60 tracking-normal normal-case' : 'max-w-28 max-[374px]:max-w-16 sm:max-w-40')
   if (!o.teamId) {
-    return <span className={base} style={{ background: 'var(--good-soft)', color: 'var(--good)' }}
+    return <span className={base} style={{ background: 'transparent', boxShadow: 'inset 0 0 0 1px var(--border)' }}
       title="Free agent: not on any roster in your league" data-testid="owner-tag">{long ? 'Free agent' : 'FA'}</span>
   }
   const manager = o.team?.owner || o.team?.name || 'another team'
   const label = o.mine ? (long ? 'Your team' : 'You') : (long ? `Owned by ${manager}` : manager)
   return (
-    <span className={base} data-testid="owner-tag"
-      title={o.team ? `${o.team.name}${o.team.owner && o.team.owner !== o.team.name ? ` (${o.team.owner})` : ''}` : undefined}
-      style={o.mine
-        ? { background: 'var(--accent-soft)', color: 'var(--accent-ink)' }
-        : { background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>
+    <span className={`${base} ${o.mine ? 'tag-strong' : ''}`} data-testid="owner-tag"
+      title={o.team ? `${o.team.name}${o.team.owner && o.team.owner !== o.team.name ? ` (${o.team.owner})` : ''}` : undefined}>
       {label}
     </span>
   )
 }
 
 /** "Show: all / free agents / my team / one team" picker. Hidden until owners load. */
-export function OwnerFilterSelect({ owners, value, onChange }: {
-  owners: Owners | undefined; value: OwnerFilter; onChange: (f: OwnerFilter) => void
+export function OwnerFilterSelect({ owners, loading, value, onChange }: {
+  owners: Owners | undefined; loading?: boolean; value: OwnerFilter; onChange: (f: OwnerFilter) => void
 }) {
-  if (!owners) return null
+  // Until the league loads (or without one), keep the space, so nothing jumps when it arrives.
+  if (!owners) return loading ? <select className="input w-44 text-sm font-medium max-sm:min-w-0 max-sm:flex-1" disabled aria-label="Show players"><option>All players</option></select> : null
   return (
-    <select className="input max-w-48 text-sm font-medium sm:max-w-none" value={value} aria-label="Show players"
+    <select className="input w-44 text-sm font-medium max-sm:min-w-0 max-sm:flex-1" value={value} aria-label="Show players"
       onChange={(e) => onChange(e.target.value as OwnerFilter)}>
       <option value="all">All players</option>
       <option value="available">Free agents</option>
