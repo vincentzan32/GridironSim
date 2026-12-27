@@ -98,7 +98,7 @@ export default function Player() {
                     <tr>
                       <th className="py-2.5 pr-2 pl-6">Week</th><th className="px-2">Opp</th>
                       <th className="px-2 text-right">Proj</th><th className="px-2 text-right">Floor–ceiling</th>
-                      <th className="hidden px-6 py-1 md:table-cell"><RangeAxis domain={domain} width={340} /></th>
+                      <th className="hidden px-6 py-1 md:table-cell"><span className="sr-only">Range</span><RangeAxis domain={domain} width={340} /></th>
                     </tr>
                   </thead>
                   <tbody>

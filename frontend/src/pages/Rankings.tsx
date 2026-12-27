@@ -82,7 +82,7 @@ export default function Rankings() {
                   {!phone && <th className="px-2 py-2.5">Opp</th>}
                   <th className="py-2.5 pr-4 pl-2 text-right sm:pr-2">Proj</th>
                   <th className="hidden px-2 py-2.5 text-right sm:table-cell">Floor–ceiling</th>
-                  <th className="hidden px-5 py-1 lg:table-cell"><RangeAxis domain={domain} width={BAR_W} /></th>
+                  <th className="hidden px-5 py-1 lg:table-cell"><span className="sr-only">Range</span><RangeAxis domain={domain} width={BAR_W} /></th>
                 </tr>
               </thead>
               <tbody>

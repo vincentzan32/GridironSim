@@ -90,7 +90,7 @@ function Score({ side, right }: { side: MatchupSide; right?: boolean }) {
   return (
     <div className={`min-w-0 ${right ? 'text-right' : ''}`}>
       <h2 className="truncate font-semibold">{side.name}</h2>
-      <p className="tabular mt-1 text-2xl font-bold" style={{ color: right ? 'var(--series-2)' : 'var(--series-1)' }}>
+      <p className="tabular mt-1 text-2xl font-bold" style={{ color: right ? 'var(--series-2-ink)' : 'var(--series-1)' }}>
         {pct(side.win_prob)}
       </p>
       <p className="tabular mt-1 text-sm font-medium">

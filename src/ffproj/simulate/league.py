@@ -66,6 +66,10 @@ class League:
     # "Median" scoring: each regular-season week every team also plays the league median,
     # an extra win for a top-half score.
     median_game: bool = False
+    # Best ball: nobody sets a lineup; each week counts a team's best one after the games.
+    best_ball: bool = False
+    pickups_off: bool = False   # leagues can turn off adding free agents, or trading
+    trades_off: bool = False
     # Real scores for completed playoff weeks: {(team_id, week): points}.
     actual_scores: dict = field(default_factory=dict)
     # Points so far in the current week, {player_id: points} (Sleeper; empty if unknown).
@@ -94,8 +98,17 @@ class League:
 
     @property
     def trades_open(self) -> bool:
-        return not self.over and (self.trade_deadline is None
-                                  or self.current_week <= self.trade_deadline)
+        return not self.over and not self.trades_off and (
+            self.trade_deadline is None
+            or self.current_week <= self.trade_deadline)
+
+    def trades_note(self) -> str | None:
+        """Why the league can't trade now, or None if it can."""
+        if self.trades_open:
+            return None
+        if self.trades_off:
+            return "Trades are turned off in this league."
+        return f"The trade deadline (week {self.trade_deadline}) has passed."
 
     def not_started(self, projected_season: int | None) -> bool:
         """Too early to simulate: nobody has been drafted, or our projections are still for an

@@ -118,7 +118,7 @@ function Calibration() {
       <h2 className="font-semibold">Do our percentages come true?</h2>
       <p className="muted mb-3 text-xs">When Start / Sit says a player wins this often, he really does this often.</p>
       <table className="w-full text-sm">
-        <thead><tr className="eyebrow text-left"><th className="pb-1 font-semibold whitespace-nowrap">We said</th><th className="w-full px-3" /><th className="pb-1 text-right font-semibold whitespace-nowrap">It happened</th></tr></thead>
+        <thead><tr className="eyebrow text-left"><th className="pb-1 font-semibold whitespace-nowrap">We said</th><th className="w-full px-3"><span className="sr-only">Chart</span></th><th className="pb-1 text-right font-semibold whitespace-nowrap">It happened</th></tr></thead>
         <tbody>
           {bands.map((b) => (
             <tr key={b.band}>

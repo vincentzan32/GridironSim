@@ -346,8 +346,7 @@ class AdvisorTools:
             out["roster_moves_needed"] = {ctx.league.team(t).name: [ctx.info(p).name for p in ps]
                                           for t, ps in drops.items()}
         if not ctx.league.trades_open:
-            out["note"] = (f"The trade deadline (week {ctx.league.trade_deadline}) has "
-                           "passed, so this can't be processed this season.")
+            out["note"] = f"{ctx.league.trades_note()} So this can't be processed this season."
         return out
 
     def get_playoff_odds(self) -> dict:
@@ -385,8 +384,7 @@ def system_prompt(tools: AdvisorTools) -> str:
     lg = tools.ctx.league
     summary = compact_report(rep, "all", limit=3, messages=False)
     trade_note = "" if lg.trades_open else (
-        f"- Trades: the deadline (week {lg.trade_deadline}) has passed, so say so when "
-        "discussing trades.\n")
+        f"- Trades: {lg.trades_note()} Say so when discussing trades.\n")
     base, custom = split_format(lg.scoring_format)
     scoring_note = "" if not custom else (
         f"- Scoring: {describe(lg.scoring_format)}. The projections already count this.\n")

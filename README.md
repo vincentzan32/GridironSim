@@ -5,7 +5,7 @@ simulation. Built for an 8-team full-PPR Sleeper league, and anyone can connect 
 Sleeper or public ESPN league from the browser, with full-PPR, half-PPR, standard or custom
 scoring (6-point passing TDs, TE premium, points per carry).
 League shape comes from the platform: any number of teams, any playoff size, lineup slots
-(superflex, extra flexes, K/DEF), one- or two-week playoff rounds, re-seeding and median
+(superflex, extra flexes, K/DEF), one- or two-week playoff rounds, re-seeding, best ball and median
 scoring.
 
 **Live app:** https://gridironsim.vercel.app
@@ -338,6 +338,9 @@ perturbation test covers these features ([context.py](src/ffproj/features/contex
 - **Median scoring:** in leagues that use it, each regular-season week every team also
   plays the league median (a win for a top-half score). It counts in the standings but not
   in head-to-head tiebreaks.
+- **Best ball:** nobody sets a lineup, so each simulation counts the best lineup from what
+  everyone scored, instead of picking starters by projection first. The Advisor skips
+  start/sit there, and skips pickups or trades in leagues that turn them off.
 - **Deterministic:** everything is seeded, and tests assert identical output for a fixed
   seed and that probabilities sum correctly (playoff odds sum to the number of playoff
   spots, and each team's seed distribution sums to 1).

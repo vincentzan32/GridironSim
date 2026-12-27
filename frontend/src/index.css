@@ -14,7 +14,7 @@
   --hover: rgba(15, 23, 42, 0.04);
   --text-primary: #111318;
   --text-secondary: #5f6670;
-  --text-tertiary: #8a9099;
+  --text-tertiary: #676d77;
   --grid: #e8eaed;
   --axis: #c2c2c2;
   --border: rgba(15, 23, 42, 0.09);
@@ -22,19 +22,21 @@
   --shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px rgba(15, 23, 42, 0.05);
   --shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.12);
   --accent: #2370cd;
+  --button: #2370cd;
   --accent-soft: rgba(37, 125, 224, 0.10);
   --accent-ink: #1757ac;
 
   /* Data colors: validated with the dataviz palette script (CVD-safe pair). */
   --series-1: #257de0;
   --series-2: #f47230;
+  --series-2-ink: #c2470c;  /* the orange, dark enough for text */
   --series-1-soft: rgba(37, 125, 224, 0.12);
   --series-2-soft: rgba(244, 114, 48, 0.12);
   --range-outer: #b6d5f8;   /* sequential blue 150: q10-q90 */
   --range-inner: #6aabf1;   /* sequential blue 300: q25-q75 */
   --good: #006c10;
   --good-soft: rgba(0, 108, 16, 0.09);
-  --critical: #dc3c3d;
+  --critical: #cc2f30;
   --critical-soft: rgba(220, 60, 61, 0.09);
   --seq-100: #cce3fd; --seq-200: #9dc8f7; --seq-300: #6aabf1; --seq-400: #338ced;
   --seq-500: #2370cd; --seq-600: #1757ac; --seq-700: #0e3d7e;
@@ -62,7 +64,7 @@
   --hover: rgba(255, 255, 255, 0.04);
   --text-primary: #eef0f3;
   --text-secondary: #9aa1ab;
-  --text-tertiary: #6b727c;
+  --text-tertiary: #8b929d;
   --grid: #272a30;
   --axis: #474747;
   --border: rgba(255, 255, 255, 0.08);
@@ -70,11 +72,13 @@
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 16px rgba(0, 0, 0, 0.25);
   --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.5);
   --accent: #338ced;
+  --button: #2370cd;  /* darker than the accent, so white text on it is readable */
   --accent-soft: rgba(51, 140, 237, 0.14);
   --accent-ink: #9dc8f7;
 
   --series-1: #338ced;
   --series-2: #e76624;
+  --series-2-ink: #f0803f;
   --series-1-soft: rgba(51, 140, 237, 0.16);
   --series-2-soft: rgba(231, 102, 36, 0.16);
   --range-outer: #0f4a96;
@@ -162,7 +166,7 @@ body {
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
-    background: var(--accent);
+    background: var(--button);
     color: #fff;
     border-radius: 10px;
     padding: 0.6rem 1.15rem;

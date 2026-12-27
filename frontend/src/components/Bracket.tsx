@@ -39,7 +39,7 @@ function Side({ name, p, score, final }: { name?: string; p: number | null; scor
   const won = final && p === 1
   const lost = final && p === 0
   return (
-    <div className="flex items-center justify-between gap-3 px-3 py-2 text-sm" style={lost ? { opacity: 0.55 } : undefined}>
+    <div className="flex items-center justify-between gap-3 px-3 py-2 text-sm" style={lost ? { opacity: 0.75 } : undefined}>
       <span className={`truncate ${won ? 'font-bold' : 'font-medium'} ${name ? '' : 'faint'}`}>{name ?? 'To be decided'}</span>
       <span className="tabular shrink-0 font-semibold">{final && score != null ? pts(score) : p != null ? pct(p) : ''}</span>
     </div>

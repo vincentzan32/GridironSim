@@ -411,7 +411,7 @@ function ReportView({ r }: { r: AdvisorReport }) {
         <p key={n} className="card mb-3 px-4 py-2.5 text-sm" role="note"><span className="muted">Note:</span> {n}</p>
       ))}
 
-      <StartSitCard r={r} />
+      {!r.best_ball && <StartSitCard r={r} />}
 
       <Section id="adv-waivers" title="Waiver adds" count={r.waivers.length}
         sub="Ranked by title odds, each with the best way to make room. Positional needs and byes are built in.">
@@ -437,7 +437,7 @@ function ReportView({ r }: { r: AdvisorReport }) {
 
       <Section id="adv-trades" title="Trade ideas" count={r.trades.open ? r.trades.two_team.length + r.trades.three_way.length : undefined}
         sub={r.trades.open ? 'Ideas that raise your title odds without costing the other manager much (win-win first). Drafted messages are never sent for you.' : undefined}>
-        {!r.trades.open ? <Nothing>Your league's trade deadline (week {r.trades.deadline}) has passed. Ideas will be back next season.</Nothing>
+        {!r.trades.open ? <Nothing>{r.trades.closed_note ?? 'Trades are closed.'}</Nothing>
           : r.trades.two_team.length === 0 && r.trades.three_way.length === 0
           ? <EmptyState icon={<Icon.swap />} title="No trade ideas">No realistic trade improves your title odds right now.</EmptyState>
           : <div className="space-y-3">

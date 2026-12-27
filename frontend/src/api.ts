@@ -483,6 +483,7 @@ export interface ThreeWayTrade {
   message: string
 }
 export interface AdvisorReport {
+  best_ball?: boolean
   team: TeamRef
   season: number
   week: number
@@ -497,7 +498,7 @@ export interface AdvisorReport {
   waivers: WaiverAdvice[]
   streaming: StreamAdvice[]
   ir: { open_slots: number; move_to_ir: { player: AdvisorPlayer; status: string | null; reason: string }[]; stashes: StashAdvice[] }
-  trades: { open: boolean; deadline: number | null; two_team: TwoTeamTrade[]; three_way: ThreeWayTrade[] }
+  trades: { open: boolean; deadline: number | null; closed_note?: string | null; two_team: TwoTeamTrade[]; three_way: ThreeWayTrade[] }
   notes: string[]
   projection_version: string | null
   scoring_format: Scoring | null
