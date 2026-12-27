@@ -18,6 +18,7 @@ from ffproj.ingest.league import (
     sleeper_user_leagues,
 )
 from ffproj.simulate import engine as sim
+from ffproj.simulate.matchups import week_matchups
 
 app = FastAPI(title="Fantasy Football Projections", version="1.0")
 app.add_middleware(
@@ -239,6 +240,31 @@ def playoff_odds(request: Request, n_sims: int = Query(sim.DEFAULT_SIMS, ge=500,
             "reseed": league.reseed, "current_week": league.current_week,
             "bracket": odds.attrs["bracket"],
             "teams": odds.replace({np.nan: None}).to_dict(orient="records")}
+
+
+@router.get("/league/matchups", response_model=schemas.Matchups)
+def league_matchups(request: Request, league_key: str | None = LEAGUE_Q,
+                    svc: Service = Depends(get_service)):
+    """This week's games: both lineups, points so far, projected finals and win chances."""
+    league, _ = _league_or_503(svc, league_key, request)
+    _, book = svc.league_book(league)
+    week = league.current_week
+    names = svc.players().set_index("gsis_id")
+    proj = book.get(week)
+    games = week_matchups(league, book)
+    for player in (p for g in games for s in ("a", "b") for p in g[s]["players"]):
+        pid = player["player_id"]
+        known = names.loc[pid] if pid in names.index else None
+        row = proj.loc[pid] if pid in proj.index else None
+        player |= {"name": None if known is None else known["name"],
+                   "position": None if known is None else known["position"],
+                   "team": None if row is None else row["team"],
+                   "opponent": None if row is None else row["opponent"]}
+    left = svc.games_left(league.season, week)
+    return {"league": league.name, "week": week, "games": games,
+            "playoffs": week > league.regular_season_weeks,
+            "live": any(0 < share < 1 for share in left.values()),
+            "has_live_points": bool(league.live_points)}
 
 
 @router.post("/trade/evaluate", response_model=schemas.TradeResult)

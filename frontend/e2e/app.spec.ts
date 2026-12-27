@@ -113,6 +113,19 @@ test('trade evaluator simulates a two-team trade', async ({ page }) => {
   await expect(page.getByText('Points left').first()).toBeVisible()
 })
 
+test('matchups show both lineups and win chances that add up', async ({ page }) => {
+  await page.goto('/matchups')
+  const game = page.getByTestId('matchup').first()
+  await expect(game).toBeVisible({ timeout: 45_000 })
+  const shown = await game.getByText(/^\d+(\.\d+)?%$/).allTextContents()
+  expect(shown).toHaveLength(2)
+  expect(Math.abs(shown.reduce((s, t) => s + parseFloat(t), 0) - 100)).toBeLessThanOrEqual(1)
+  expect(await game.getByRole('listitem').count()).toBeGreaterThan(5) // the first game's lineups are open
+  // The nine page links fit at the smallest width that shows them.
+  await page.setViewportSize({ width: 1024, height: 768 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1024)
+})
+
 test('playoff odds table covers every team and the probabilities add up', async ({ page }) => {
   await page.goto('/playoffs')
   await expect(page.getByRole('heading', { name: 'Playoff odds' })).toBeVisible()

@@ -15,7 +15,9 @@ from ffproj.advisor import chat, llm
 from ffproj.advisor.context import AdvisorContext, build_context
 from ffproj.advisor.report import advise
 from ffproj.config import DEFAULT_FORMAT, SCORING_FORMATS, get_settings
+from ffproj.ingest import scoreboard
 from ffproj.ingest.league import (
+    CACHE_TTL,
     default_league_key,
     demo_league,
     fetch_league,
@@ -25,9 +27,10 @@ from ffproj.ingest.league import (
 from ffproj.ingest.sleeper_players import load_directory
 from ffproj.models.book import load_book
 from ffproj.simulate.engine import QCOLS
-from ffproj.simulate.live import lock_finished
+from ffproj.simulate.live import lock_started
 
 log = logging.getLogger(__name__)
+LIVE_TTL = 120  # seconds a league is reused while NFL games are on
 DIRECTORY_TTL = 3600  # re-read the (daily) Sleeper directory cache at most hourly
 ADVICE_CACHE_SIZE = 16
 
@@ -139,14 +142,22 @@ class Service:
                 f"and game_type = 'REG' and {GAME_OVER}"), {"s": season, "w": week}).all()
         return frozenset(t for r in rows for t in r)
 
+    def games_left(self, season: int, week: int) -> dict[str, float]:
+        """{NFL team: share of this week's game still to play}, for games that have started:
+        the live scoreboard, or without it the finished games we have stored."""
+        left = dict.fromkeys(self.finished_teams(season, week), 0.0)
+        live = scoreboard.games_left(season, week) or {}
+        left.update({t: share for t, share in live.items() if share < 1})
+        return left
+
     def league_book(self, league) -> tuple[int | None, dict[int, pd.DataFrame]]:
         """The book a league's simulations use: its scoring format, with this week's
-        finished games locked in at their real scores."""
+        games counted as far as they've been played."""
         season, book = self.book(league.scoring_format)
         if season is None or not league.live_points:
             return season, book
-        return season, lock_finished(book, league,
-                                     self.finished_teams(season, league.current_week))
+        return season, lock_started(book, league,
+                                    self.games_left(season, league.current_week))
 
     def week_or_next(self, week: int | None, scoring: str | None = None
                      ) -> tuple[int, int, pd.DataFrame]:
@@ -333,7 +344,12 @@ class Service:
                 lg.key = "demo"
                 self._demo = (book_key, lg)
             return self._demo[1], []
-        return fetch_league(self.players(), season=season, key=key)
+        # Points and the game clock have to be about the same age, so while games are on a
+        # league is re-read every two minutes instead of ten.
+        week = min(book, default=0)
+        on = any(0 < share < 1 for share in self.games_left(season, week).values()) if week else 0
+        return fetch_league(self.players(), season=season, key=key,
+                            ttl_seconds=LIVE_TTL if on else CACHE_TTL)
 
     def league_cached(self, key: str | None) -> bool:
         """Whether league(key) can answer without calling Sleeper or ESPN: the demo, the
@@ -406,9 +422,12 @@ class Service:
         caller's simulation budget there, and an exception it raises stops the work.
         """
         league, _ = self.league(league_key)
+        left = self.games_left(league.season, league.current_week)
+        # While games are on the points change every minute: a report is kept for ten.
+        live = (int(time.time() // CACHE_TTL) if any(left.values())
+                else hash(tuple(sorted(league.live_points.items()))))
         key = (self._book_key_now(league.scoring_format), league.key, team_id,
-               _league_fingerprint(league),
-               self.finished_teams(league.season, league.current_week))
+               _league_fingerprint(league), live, frozenset(left))
         with self._advice_lock:  # one computation at a time; the second caller hits cache
             if key not in self._advice:
                 if before_compute is not None:
@@ -518,4 +537,4 @@ def _points_sql() -> str:
 def _league_fingerprint(league) -> int:
     return hash((league.current_week, tuple(
         (t.team_id, tuple(t.player_ids), tuple(t.starters), tuple(t.reserve), t.wins,
-         t.losses, t.ties) for t in league.teams), tuple(sorted(league.live_points.items()))))
+         t.losses, t.ties) for t in league.teams)))

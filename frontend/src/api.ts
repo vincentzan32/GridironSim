@@ -150,6 +150,39 @@ export interface BracketGame {
   final: boolean
 }
 
+export interface MatchupPlayer {
+  slot: string
+  player_id: string | null // null: empty slot
+  name: string | null
+  position: string | null
+  team: string | null
+  opponent: string | null
+  projected: number // expected final points
+  points: number | null // so far, once the game has started
+  left: number | null // share of the game still to play; null: not playing
+}
+
+export interface MatchupSide {
+  team_id: string
+  name: string
+  lineup_set: boolean
+  points: number
+  projected: number
+  low: number
+  high: number
+  win_prob: number
+  players: MatchupPlayer[]
+}
+
+export interface Matchups {
+  league: string
+  week: number
+  playoffs: boolean
+  live: boolean
+  has_live_points: boolean
+  games: { a: MatchupSide; b: MatchupSide }[]
+}
+
 export interface PlayoffOdds {
   league: string
   season: number
@@ -274,6 +307,7 @@ export const api = {
   league: () => request<LeagueInfo>(`/league${qs({ league: L() })}`),
   /** Owners of the active league, or of `key` (to preview a league before connecting). */
   owners: (key?: string) => request<Owners>(`/league/owners${qs({ league: key ?? L() })}`),
+  matchups: () => request<Matchups>(`/league/matchups${qs({ league: L() })}`),
   playoffOdds: (n_sims = 10000) =>
     request<PlayoffOdds>(`/league/playoff-odds${qs({ n_sims, league: L() })}`),
   trade: (body: { team_a: string; team_b: string; a_gives: string[]; b_gives: string[] }) =>

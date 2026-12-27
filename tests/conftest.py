@@ -36,3 +36,10 @@ def fresh_rate_limits():
     the tests share."""
     from ffproj.api.ratelimit import limiter
     limiter.reset()
+
+
+@pytest.fixture(autouse=True)
+def no_live_scoreboard(monkeypatch):
+    """Results must not depend on which NFL games happen to be on."""
+    from ffproj.ingest import scoreboard
+    monkeypatch.setattr(scoreboard, "games_left", lambda season, week: None)
