@@ -133,7 +133,8 @@ def test_draft_board(client, engine):
          {**row, "season": 2027, "player_id": "sleeper-77", "adp": 9.0}]),
         ["player_id", "season", "scoring"])
     r = client.get("/draft/board").json()
-    assert r["season"] == 2027 and [p["player_id"] for p in r["players"]] == ["p2", "p1", "sleeper-77"]
+    assert r["season"] == 2027
+    assert [p["player_id"] for p in r["players"]] == ["p2", "p1", "sleeper-77"]
     assert r["players"][2]["sleeper_id"] == "77"  # a rookie we have no id of our own for
     assert r["players"][0]["last_points"] is None
     assert client.get("/draft/board", params={"scoring": "std"}).status_code == 503
