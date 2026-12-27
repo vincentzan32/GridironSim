@@ -123,7 +123,8 @@ export interface LeagueTeam {
   roster: RosterPlayer[]
 }
 
-export type Scoring = 'ppr' | 'half' | 'std'
+/** ppr, half or std, plus a league's own rules if it has any: "ppr~pass_td:2". */
+export type Scoring = string
 
 export interface LeagueInfo {
   key: string

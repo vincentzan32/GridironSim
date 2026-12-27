@@ -245,7 +245,8 @@ def _market(world, season, weeks, refresh=False):
     rng = np.random.default_rng(season)
     frames = [pd.DataFrame({
         "source": s, "source_id": s[0] + pw["player_id"], "position": pw["position"],
-        "team": pw["team"], "season": season, "week": pw["week"], "receptions": pw["receptions"],
+        "team": pw["team"], "season": season, "week": pw["week"], "stats": "{}",
+        "receptions": pw["receptions"],
         "points": pw["fantasy_points_ppr"] * 0.5 + rng.normal(6, 3, len(pw))})
         for s in ("sleeper", "espn")]
     return pd.concat(frames)[COLUMNS]

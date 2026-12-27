@@ -101,6 +101,23 @@ test('connect a Sleeper league by username: your team is found, projections swit
   })
 })
 
+test('a league with its own scoring rules gets projections that count them', async ({ page }) => {
+  const scoring = 'ppr~pass_td:2'
+  await mockOwners(page, `sleeper:${LEAGUE}`, { ...mockLeague, scoring_format: scoring })
+  await page.addInitScript(([key, s]) => localStorage.setItem('ffproj.league', JSON.stringify(
+    { key, name: 'Mock League', platform: 'sleeper', scoring: s, myTeamId: '1' })), [`sleeper:${LEAGUE}`, scoring])
+  await page.goto('/')
+  await expect(page.getByText('Projected custom-scoring points')).toBeVisible()
+  await page.getByRole('tab', { name: 'QB', exact: true }).click()
+  const top = page.locator('table tbody tr').first()
+  await expect(top).toContainText('QB')
+  const get = async (s: string) => ((await (await page.request.get('/api/projections',
+    { params: { position: 'QB', limit: 1, scoring: s } })).json()) as { mean: number }[])[0].mean
+  // A top quarterback throws more than one touchdown a game: over 2 points more.
+  expect(await get(scoring)).toBeGreaterThan(await get('ppr') + 2)
+  await expect(top).toContainText((await get(scoring)).toFixed(1))
+})
+
 test('league links and IDs are understood, and a private ESPN league says why', async ({ page }) => {
   await mockOwners(page, 'espn:99887766',
     { detail: 'ESPN league 99887766 is private. Ask the league manager to make it viewable to the public.' }, 403)

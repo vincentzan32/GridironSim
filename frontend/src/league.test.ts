@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseLeagueInput, platformName } from './league'
+import { parseLeagueInput, platformName, scoringAdj, scoringLabel } from './league'
 
 describe('connect a league', () => {
   it.each([
@@ -13,6 +13,10 @@ describe('connect a league', () => {
   })
   it.each([['sleeper', ''], ['sleeper', 'two words'], ['espn', 'my league']] as const)('%s rejects "%s"', (platform, text) => {
     expect(parseLeagueInput(platform, text).kind).toBe('error')
+  })
+  it('names scoring formats, custom rules included', () => {
+    expect([scoringLabel('half'), scoringLabel('ppr~pass_td:2')]).toEqual(['Half PPR', 'Full PPR + custom rules'])
+    expect([scoringAdj('std'), scoringAdj('ppr~pass_td:2')]).toEqual(['standard-scoring', 'custom-scoring'])
   })
   it('names platforms', () => {
     expect([platformName('espn'), platformName('new'), platformName(undefined)]).toEqual(['ESPN', 'new', ''])

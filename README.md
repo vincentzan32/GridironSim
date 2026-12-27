@@ -2,7 +2,8 @@
 
 ML-powered fantasy football projections with Monte Carlo start/sit, trade, and playoff-odds
 simulation. Built for an 8-team full-PPR Sleeper league, and anyone can connect their own
-Sleeper or public ESPN league from the browser, in full-PPR, half-PPR or standard scoring.
+Sleeper or public ESPN league from the browser, with full-PPR, half-PPR, standard or custom
+scoring (6-point passing TDs, TE premium, points per carry).
 League shape comes from the platform: any number of teams, any playoff size, lineup slots
 (superflex, extra flexes, K/DEF), one- or two-week playoff rounds, re-seeding and median
 scoring.
@@ -45,9 +46,9 @@ scoring.
   chat panel lets an LLM (Gemini by default) explain those numbers; it can only call our
   own tools, never invent stats. Design notes: [docs/advisor.md](docs/advisor.md).
 - **Any league:** connect a league from the header with a Sleeper username, a league ID or
-  link, or a public ESPN league's ID. Each league gets the projections for its scoring
-  format (full PPR, half PPR or standard), and anything else that differs, like 6-point
-  passing TDs, is listed as a note. No accounts: the browser remembers your league and
+  link, or a public ESPN league's ID. Each league gets projections in its own scoring:
+  full PPR, half PPR or standard, plus rules like 6-point passing TDs or TE premium. What
+  can't be projected (first-down points, long-play bonuses) is listed as a note. No accounts: the browser remembers your league and
   team. Design notes: [docs/multi-league.md](docs/multi-league.md).
 - **Works on phones:** every page fits a phone screen, with a menu button for the pages
   and tables that keep the key numbers in view (see [Screenshots](#screenshots)).
@@ -343,10 +344,13 @@ perturbation test covers these features ([context.py](src/ffproj/features/contex
 
 ### Leagues and scoring formats
 - **One model set per scoring format, not per league:** full PPR, half PPR and standard
-  cover most leagues. A league uses the format nearest its points per reception, and every
-  other difference from that format is shown as a note. The alternatives were warning only
-  (receivers would be overvalued in half-PPR and standard leagues) or predicting each stat
-  and scoring it per league (a rewrite of the model, uncertainty and backtest).
+  cover most leagues, and a league uses the one nearest its points per reception.
+- **Custom rules adjust the projection:** the extra points per passing TD, TE catch, carry
+  and so on, times how many of them Sleeper and ESPN project for that player
+  (`src/ffproj/custom.py`). On 2025–26 games scored under six-point passing TDs, ignoring
+  the rule left quarterbacks 2.2 points a game too low; with it they're 0.6 too high, and the
+  typical error (RMSE) falls from 9.66 to 9.32. All seven sets of rules I tried
+  got better: [docs/multi-league.md](docs/multi-league.md).
 - Each format's label *and* its point features (rolling points, points allowed, last
   season's PPG) are in that format, and each format is selected, calibrated and tested on
   its own. Kickers and defenses don't catch passes, so they share one model.
@@ -409,6 +413,9 @@ an overall bucket shared by everyone ([ratelimit.py](src/ffproj/api/ratelimit.py
 - `e2e/mobile.spec.ts` runs on an emulated Pixel 7 and fails if any page scrolls sideways.
 
 ### Known limitations
+- Custom scoring covers per-stat rules for QB, RB, WR and TE. First downs, yardage and
+  long-play bonuses, and a league's own kicker or defense scoring aren't covered; the app
+  says so. ESPN's TE premium isn't detected (the library we use doesn't report it).
 - The projections lean on Sleeper's and ESPN's public feeds. If one is missing for a player,
   the average uses what's left.
 - An ESPN league's season review has luck but no lineups: ESPN only sends past lineups one
@@ -491,7 +498,7 @@ LEAGUE_ID=<your league id>   # the number in sleeper.com/leagues/<LEAGUE_ID>/...
 
 `GET /league?league=<key>` lists any rostered players the app couldn't match to nflverse,
 the league's scoring format, and `notes` for scoring the projections don't cover (for
-example 6-point passing TDs).
+example points for first downs).
 
 **A private ESPN league** can be the site's default: set `LEAGUE_PLATFORM=espn`,
 `LEAGUE_ID`, and the `ESPN_S2` and `ESPN_SWID` cookies. They're only ever sent for that

@@ -235,7 +235,7 @@ def test_season_review(client, monkeypatch):
         calls.append((league_id, done))
         return weeks
     past = pd.DataFrame({"player_id": ["T0-QB", "T1-QB"], "week": 1, "ours": 20.0, "low": 9.0,
-                         "high": 30.0})
+                         "high": 30.0, "up": 0.0, "down": 0.0})
     svc = FakeService()
     svc.league_obj.key = "sleeper:5"
     svc.engine = MagicMock()

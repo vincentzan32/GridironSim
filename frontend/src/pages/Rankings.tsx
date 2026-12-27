@@ -5,7 +5,7 @@ import { RangeAxis, RangeBar, RangeKey } from '../components/charts'
 import { OwnerFilterSelect, OwnerTag } from '../components/owners'
 import { ErrorBox, GameTag, InjuryTag, Loading, PageTitle, PositionBadge, Segmented, WindTag } from '../components/ui'
 import { pts, useAsync, useCanHover, useMediaQuery, usePhone } from '../hooks'
-import { SCORING_ADJ, useLeague } from '../league'
+import { scoringAdj, useLeague } from '../league'
 import { matchesOwner, useOwners, type OwnerFilter } from '../owners'
 
 const POSITIONS = ['ALL', 'QB', 'RB', 'WR', 'TE', 'K', 'DEF'] as const
@@ -62,7 +62,7 @@ export default function Rankings() {
       <PageTitle
         eyebrow={meta.data ? `${meta.data.season} season` : undefined}
         title={shownWeek ? `Week ${shownWeek} projections` : 'Weekly projections'}
-        sub={`Projected ${SCORING_ADJ[scoring]} points with the range of likely outcomes.${bars ? ` ${canHover ? 'Hover' : 'Tap'} a bar for details.` : ''}`}
+        sub={`Projected ${scoringAdj(scoring)} points with the range of likely outcomes.${bars ? ` ${canHover ? 'Hover' : 'Tap'} a bar for details.` : ''}`}
         actions={controls} />
       {proj.error && <ErrorBox error={proj.error} />}
       {!proj.data && !proj.error && <Loading label="Loading projections…" rows={10} />}
@@ -153,7 +153,7 @@ function RestOfSeason({ position, limit, show, controls }: {
   return (
     <div>
       <PageTitle eyebrow={data ? `${data.season} season` : undefined} title="Rest of season"
-        sub={`Projected ${SCORING_ADJ[scoring]} points added up over the games left${last ? ` through week ${last}` : ''}. Games already started don't count.`}
+        sub={`Projected ${scoringAdj(scoring)} points added up over the games left${last ? ` through week ${last}` : ''}. Games already started don't count.`}
         actions={controls} />
       {error && <ErrorBox error={error} />}
       {!data && !error && <Loading label="Loading projections…" rows={10} />}
