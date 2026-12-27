@@ -327,9 +327,13 @@ class Service:
         """The coming season's draft board: ADP and projected points per player."""
         with self.engine.connect() as conn:
             df = pd.read_sql(text(
-                "select player_id, season, name, position, team, age, adp, points, low, high, "
-                "last_points, last_games, updated_at from draft_board where scoring = :f "
-                "and season = (select max(season) from draft_board) order by adp"),
+                # Someone we couldn't match to a player of ours is stored as "sleeper-<id>".
+                "select d.player_id, coalesce(p.sleeper_id, "
+                "substring(d.player_id from '^sleeper-(.+)$')) as sleeper_id, d.season, d.name, "
+                "d.position, d.team, d.age, adp, points, low, high, last_points, last_games, "
+                "updated_at from draft_board d left join players p on p.gsis_id = d.player_id "
+                "where scoring = :f and season = (select max(season) from draft_board) "
+                "order by adp"),
                 conn, params={"f": scoring or DEFAULT_FORMAT})
         if df.empty:
             raise LookupError("The draft board isn't ready yet.")
