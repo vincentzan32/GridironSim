@@ -274,6 +274,7 @@ test('accuracy page compares the three sources', async ({ page }) => {
   await page.goto('/accuracy')
   const table = page.locator('table.data-table')
   await expect(page.getByTestId('calibration')).toContainText('It happened')
+  await expect(page.getByTestId('odds-calibration')).toContainText('It happened')
   await expect(page.getByTestId('right-calls')).toContainText('GridironSim')
   await expect(table.locator('tbody tr')).toHaveCount(4)
   await expect(page.getByRole('img', { name: /error by week/ })).toBeVisible()
