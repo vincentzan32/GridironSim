@@ -26,7 +26,7 @@ from ffproj.config import (
 from ffproj.custom import RULES, league_format, sleeper_notes
 from ffproj.ingest.sleeper_players import norm_name
 from ffproj.ingest.tls import certificates
-from ffproj.simulate.engine import n_rounds
+from ffproj.simulate.engine import n_rounds, seeds_from_bracket
 from ffproj.simulate.league import DEFAULT_SLOTS, League, Matchup, Team
 from ffproj.simulate.season import TeamWeek
 
@@ -117,6 +117,10 @@ def build_id_map(players: pd.DataFrame) -> tuple[dict, dict]:
     return by_espn, by_name
 
 
+def _text(value) -> str | None:
+    return None if value is None else str(value)
+
+
 def league_from_espn(espn, players: pd.DataFrame, season: int) -> tuple[League, list[dict]]:
     """Convert an espn_api League. Returns (league, unmatched players) for reporting."""
     by_espn, by_name = build_id_map(players)
@@ -156,7 +160,8 @@ def league_from_espn(espn, players: pd.DataFrame, season: int) -> tuple[League, 
                           points_for=float(t.points_for),
                           owner=owner.get("displayName") or " ".join(
                               x for x in (owner.get("firstName"), owner.get("lastName")) if x),
-                          owner_id=str(owner.get("id") or "")))
+                          owner_id=str(owner.get("id") or ""),
+                          division=_text(getattr(t, "division_id", None))))
 
     # Each team's schedule lists its opponent per matchup period; dedupe pairs.
     schedule, seen = [], set()
@@ -188,6 +193,10 @@ def league_from_espn(espn, players: pd.DataFrame, season: int) -> tuple[League, 
         median_game=bool(getattr(s, "median_scoring", False)),
         results=espn_results(espn, periods),
     )
+    # ESPN keeps each team's seed (espn_api calls it `standing`).
+    seeds = {str(t.team_id): int(getattr(t, "standing", 0) or 0) for t in espn.teams}
+    if not league.remaining_weeks and sorted(seeds.values()) == list(range(1, len(seeds) + 1)):
+        league.playoff_seeds = seeds
     # ESPN scoring items: {statId: points}. 53 is receptions; a league that lists scoring
     # items but not 53 gives 0 per catch (standard). No items at all: we can't tell.
     items = {int(x["id"]): float(x.get("points") or 0)
@@ -442,9 +451,35 @@ def fetch_sleeper_results(league_id: str, weeks: list[int], players: pd.DataFram
     return results_from_sleeper(matchups, sleeper_id_lookup(players))
 
 
+def sleeper_seeds(games: list[dict], league: League) -> dict[str, int]:
+    """{team id: playoff seed} from Sleeper's /winners_bracket; {} if we can't tell.
+
+    Each game has a number (m), two sides (t1, t2: roster ids) and, for a side that won its
+    way there, the game it came from (t1_from: {"w": 1}). p = 1 marks the final.
+    """
+    by_number = {g.get("m"): g for g in games}
+    k = min(league.playoff_teams, len(league.teams))
+
+    def side(game: dict, name: str):
+        won = (game.get(f"{name}_from") or {}).get("w")
+        return tree(by_number[won]) if won is not None else str(game[name])
+
+    def tree(game: dict) -> tuple:
+        return side(game, "t1"), side(game, "t2")
+
+    order = sorted(league.teams, key=lambda t: (-(t.wins + 0.5 * t.ties), -t.points_for))
+    standings = {t.team_id: i for i, t in enumerate(order, start=1)}
+    try:
+        final = next(g for g in games if g.get("p") == 1)
+        return seeds_from_bracket(tree(final), standings, k) or {}
+    except (StopIteration, KeyError, ValueError):  # no bracket yet, or a team missing from it
+        return {}
+
+
 def league_from_sleeper(league: dict, rosters: list[dict], users: list[dict],
                         matchups: dict[int, list[dict]], nfl_week: int,
-                        players: pd.DataFrame) -> tuple[League, list[dict]]:
+                        players: pd.DataFrame, bracket: list[dict] | None = None,
+                        ) -> tuple[League, list[dict]]:
     """Convert raw Sleeper API JSON into our League. Pure function (no network).
 
     `matchups` maps week -> the /matchups/{week} response for every week we need:
@@ -487,7 +522,8 @@ def league_from_sleeper(league: dict, rosters: list[dict], users: list[dict],
                           points_for=round(pf, 2), owner=owner,
                           owner_id=str(r.get("owner_id") or ""), starters=starters,
                           reserve=reserve_ids,
-                          roster_size=n_players - len(reserve) - len(taxi)))
+                          roster_size=n_players - len(reserve) - len(taxi),
+                          division=_text(st.get("division"))))
 
     s = league.get("settings") or {}
     reg_end = sleeper_regular_season(league)
@@ -540,6 +576,7 @@ def league_from_sleeper(league: dict, rosters: list[dict], users: list[dict],
     scoring = league.get("scoring_settings") or {}
     lg.scoring_format = league_format(scoring)
     lg.notes = sleeper_notes(scoring)
+    lg.playoff_seeds = sleeper_seeds(bracket or [], lg)
     return lg, unmatched
 
 
@@ -605,10 +642,13 @@ def fetch_sleeper(league_id: str, players: pd.DataFrame) -> tuple[League, list[d
     weeks = list(range(max(1, nfl_week), reg_end + 1))
     # Finished playoff rounds, and the one being played (for points so far).
     weeks += [w for w in sleeper_playoff_weeks(league) if w <= nfl_week]
-    pages = _sleeper_pages([f"{base}/matchups/{w}" for w in weeks])
+    started = nfl_week > reg_end and bool(sleeper_playoff_rounds(league))
+    pages = _sleeper_pages([f"{base}/matchups/{w}" for w in weeks]
+                           + ([f"{base}/winners_bracket"] if started else []))
+    bracket = pages.pop() if started else None
     matchups = {w: page or [] for w, page in zip(weeks, pages, strict=True)}
     lg, unmatched = league_from_sleeper(league, rosters or [], users or [], matchups, nfl_week,
-                                        players)
+                                        players, bracket)
     lg.platform_id = league_id
     return lg, unmatched
 

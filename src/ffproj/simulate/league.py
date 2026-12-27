@@ -32,6 +32,7 @@ class Team:
     # Players counting against the active-roster limit (bench + starters, excluding IR and
     # taxi), including ones we can't match. None if the platform didn't say.
     roster_size: int | None = None
+    division: str | None = None     # None if the league has no divisions
 
 
 @dataclass
@@ -70,6 +71,8 @@ class League:
     best_ball: bool = False
     pickups_off: bool = False   # leagues can turn off adding free agents, or trading
     trades_off: bool = False
+    # {team_id: seed} once the playoffs have started, if the platform says.
+    playoff_seeds: dict = field(default_factory=dict)
     # Real scores for completed playoff weeks: {(team_id, week): points}.
     actual_scores: dict = field(default_factory=dict)
     # Points so far in the current week, {player_id: points} (Sleeper; empty if unknown).
@@ -115,6 +118,10 @@ class League:
         earlier season. (Every game would be 0-0, and the first team would win every tie.)"""
         return (not any(t.player_ids for t in self.teams)
                 or bool(projected_season) and self.season > projected_season)
+
+    @property
+    def divisions(self) -> int:
+        return len({t.division for t in self.teams} - {None})
 
     @property
     def over(self) -> bool:

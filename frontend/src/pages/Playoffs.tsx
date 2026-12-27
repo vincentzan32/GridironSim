@@ -23,7 +23,7 @@ export default function Playoffs() {
         sub={o ? <>
           {!o.season_over && <>{o.n_sims.toLocaleString()} simulated seasons · </>}regular season {!done
             ? `week${o.weeks_remaining.length > 1 ? 's' : ''} ${o.weeks_remaining.join(', ')} left` : 'complete'} · {o.playoff_teams
-            ? <>top {o.playoff_teams} make it</> : 'no playoffs, best record wins'} (tiebreak: {o.tiebreaker.replace('_', ' ')}){o.median_game && <> · plus a weekly game vs the median</>}
+            ? <>top {o.playoff_teams} make it</> : 'no playoffs, best record wins'} (tiebreak: {o.tiebreaker.replace('_', ' ')}){(o.divisions ?? 0) > 1 && <> · division winners get the top seeds</>}{o.median_game && <> · plus a weekly game vs the median</>}
           {bracket && <> · playoffs weeks {o.playoff_weeks.join(', ')}{o.reseed && ' (re-seeded each round)'}</>}
         </> : 'Simulating the rest of the season…'}
         actions={<Link to="/playoffs/review" className="btn text-sm">Season review</Link>} />
