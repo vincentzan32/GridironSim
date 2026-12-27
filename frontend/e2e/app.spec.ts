@@ -94,6 +94,21 @@ test('start/sit: pick two players and get a recommendation that sums to 100%', a
   await expect(page.locator('section').filter({ hasText: 'Outscores' })).toBeVisible()
 })
 
+test('start/sit: three or more players are ranked for one spot', async ({ page }) => {
+  await page.goto('/start-sit')
+  await pickPlayer(page, 0, 'chase')
+  await pickPlayer(page, 1, 'allen')
+  await page.getByRole('button', { name: '+ Add another player' }).click()
+  await page.getByPlaceholder('Search a player…').last().fill('jefferson')
+  await page.getByRole('option').first().click()
+  const options = page.getByTestId('start-options')
+  await expect(options.getByRole('listitem')).toHaveCount(3)
+  const chances = (await options.getByText(/best of these/).allTextContents()).map((t) => parseInt(t.match(/(\d+)%/)![1]))
+  expect(Math.abs(chances.reduce((s, c) => s + c, 0) - 100)).toBeLessThanOrEqual(2)
+  await page.reload() // the players are in the address
+  await expect(options.getByRole('listitem')).toHaveCount(3)
+})
+
 test('trade evaluator simulates a two-team trade', async ({ page }) => {
   await page.goto('/trade')
   const teamA = page.getByLabel('Team A')
@@ -242,7 +257,9 @@ test('a player page shows stats next to what everyone projected', async ({ page 
 
 test('accuracy page compares the three sources', async ({ page }) => {
   await page.goto('/accuracy')
-  const table = page.locator('table')
+  const table = page.locator('table.data-table')
+  await expect(page.getByTestId('calibration')).toContainText('It happened')
+  await expect(page.getByTestId('right-calls')).toContainText('GridironSim')
   await expect(table.locator('tbody tr')).toHaveCount(4)
   await expect(page.getByRole('img', { name: /error by week/ })).toBeVisible()
   const before = await table.textContent()

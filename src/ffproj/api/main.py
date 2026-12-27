@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from ffproj.advisor import llm
 from ffproj.api import ratelimit, schemas
-from ffproj.api.service import NoProjections, Service, UnknownTeam
+from ffproj.api.service import NoProjections, Service, UnknownTeam, game_state
 from ffproj.config import FORMAT_LABELS
 from ffproj.db.session import get_engine
 from ffproj.ingest.league import (
@@ -203,22 +203,47 @@ def start_sit(a: str, b: str, week: int | None = None,
             "margin": r["margin"], "n_sims": n_sims}
 
 
+@router.get("/startsit/options", response_model=schemas.StartOptions)
+def start_options(players: list[str] = Query(min_length=2, max_length=6),
+                  week: int | None = None,
+                  n_sims: int = Query(sim.DEFAULT_SIMS, ge=500, le=50000),
+                  scoring: str | None = SCORING_Q, svc: Service = Depends(get_service)):
+    """Several players for one spot, highest projection first. Expected points decide who to
+    start (as in every lineup here); `p_top` says how often he'd have been the best choice."""
+    try:
+        season, w, proj = svc.week_or_next(week, scoring)
+    except LookupError as e:
+        _not_found(e)
+    ids = list(dict.fromkeys(players))
+    for pid in ids:
+        if pid not in proj.index:
+            raise HTTPException(404, f"player {pid} has no projection for week {w} (bye/out?)")
+    top = sim.chance_of_top(proj, ids, n_sims=n_sims, seed=0)
+    left = svc.games_left(season, w)
+    order = sorted(ids, key=lambda p: (-float(proj.at[p, "mean"]), p))
+    return {"week": w, "n_sims": n_sims, "players": [
+        {"projection": svc.to_projection(p, proj.loc[p], season, w, left), "p_top": top[p]}
+        for p in order]}
+
+
 @router.get("/league", response_model=schemas.LeagueInfo)
 def league_info(request: Request, league_key: str | None = LEAGUE_Q,
                 svc: Service = Depends(get_service)):
     league, unmatched = _league_or_503(svc, league_key, request)
-    _, book = svc.book(league.scoring_format)
+    season, book = svc.book(league.scoring_format)
     nxt = book.get(league.current_week)
+    left = svc.games_left(season, league.current_week) if nxt is not None else {}
     players = svc.players().set_index("gsis_id")
     teams = []
     for t in league.teams:
         roster = []
         for pid in t.player_ids:
             p = players.loc[pid] if pid in players.index else None
+            team = nxt.loc[pid, "team"] if nxt is not None and pid in nxt.index else None
             roster.append({
                 "player_id": pid, "name": None if p is None else p["name"],
                 "position": None if p is None else p["position"],
-                "team": nxt.loc[pid, "team"] if nxt is not None and pid in nxt.index else None,
+                "team": team, "game": game_state(team, left),
                 "next_week_mean": (round(float(nxt.loc[pid, "mean"]), 2)
                                    if nxt is not None and pid in nxt.index else None),
                 "out_this_week": pid in league.unavailable_now,

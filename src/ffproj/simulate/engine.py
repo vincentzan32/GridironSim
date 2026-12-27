@@ -64,6 +64,16 @@ def start_sit(proj: pd.DataFrame, player_a: str, player_b: str, n_sims: int = DE
     }
 
 
+def chance_of_top(proj: pd.DataFrame, players: list[str], n_sims: int = DEFAULT_SIMS,
+                  seed: int = 0) -> dict[str, float]:
+    """{player: chance he outscores all the others} in one week. Ties are shared equally, so
+    the chances sum to 1, and for two players this is `start_sit`."""
+    draws = draw_players({0: proj}, set(players), [0], n_sims, seed)
+    points = np.stack([draws.get(0, p) for p in players])
+    top = points == points.max(axis=0)
+    return dict(zip(players, (top / top.sum(axis=0)).mean(axis=1).tolist(), strict=True))
+
+
 def _summary(x: np.ndarray) -> dict:
     return {"mean": float(x.mean()), "p10": float(np.percentile(x, 10)),
             "p50": float(np.percentile(x, 50)), "p90": float(np.percentile(x, 90))}

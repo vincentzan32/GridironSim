@@ -5,6 +5,7 @@ import json
 import runpy
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
@@ -66,7 +67,8 @@ def make_raw(seed=0) -> dict[str, pd.DataFrame]:
                     home_score=float(rng.integers(3, 40)) if played else None,
                     away_score=float(rng.integers(3, 40)) if played else None, home_rest=7,
                     away_rest=7, spread_line=float(rng.integers(-7, 8)),
-                    total_line=float(rng.integers(38, 52)), div_game=0, roof="dome"))
+                    total_line=float(rng.integers(38, 52)), div_game=0, roof="outdoors",
+                    location="Home", stadium_id="BUF00"))
             for pid, team, pos, mean in people:
                 name = f"Player {pid[3:]}"
                 rosters.append(dict(
@@ -250,14 +252,24 @@ def _market(world, season, weeks, refresh=False):
     return pd.concat(frames)[COLUMNS]
 
 
+def _gale(games, season):
+    """Every game of the season was forecast to be windy."""
+    return pd.Series(14.0, index=games.loc[games["season"] == season, "game_id"])
+
+
 def test_benchmark_compares_on_equal_terms(trained, capsys):
+    (trained.root / "frontend" / "src").mkdir(parents=True)
     run_script(trained, "benchmark", "--seasons", 2025, 2026,
                ProcessPoolExecutor=ThreadPoolExecutor, load_directory=lambda: None,
-               load_market=lambda s, w: _market(trained, s, w),
+               load_market=lambda s, w: _market(trained, s, w), past_wind=_gale,
                FORMAT_LABELS={"ppr": "full PPR", "half": "half PPR"},
                os=SimpleNamespace(cpu_count=lambda: 4))  # one thread per fit
     text = (trained.root / "reports" / "benchmark.md").read_text(encoding="utf-8")
     assert "vs Sleeper, RMSE" in text and "Our model alone" in text
+    assert "RMSE after" in text  # the wind table
+    assert "close calls" in text and "it happened" in text
+    cal = json.loads((trained.root / "frontend/src/calibration.json").read_text())
+    assert cal["seasons"] == [2025, 2026] and all(0 <= b["did"] <= 1 for b in cal["bands"])
     shown = pd.read_parquet(trained.root / "model_artifacts" / "backtest.parquet")
     assert set(shown["scoring"]) == {"ppr", "half"} and set(shown["season"]) == {2025, 2026}
     assert (shown["q10"] <= shown["q90"]).all()
@@ -279,6 +291,7 @@ def test_correlation_report_scores_the_simulated_ranges(trained, capsys, monkeyp
     monkeypatch.setattr(benchmark, "load_directory", lambda: None)
     monkeypatch.setattr(benchmark, "load_market", lambda s, w: _market(trained, s, w))
     monkeypatch.setattr(benchmark, "PROJECT_ROOT", trained.root)
+    monkeypatch.setattr(benchmark, "past_wind", _gale)
     monkeypatch.setattr(benchmark, "SEASONS", (2024, 2025))
     run_script(trained, "correlation", SIMS=200)
     text = (trained.root / "reports" / "correlation.md").read_text(encoding="utf-8")
@@ -296,11 +309,12 @@ def test_refresh_runs_every_step_and_survives_a_failing_one(trained, caplog):
         trained, "refresh", "--retrain", load_directory=lambda: None, sync_market=sync,
         subprocess=SimpleNamespace(run=lambda cmd, check: ran.append(
             (Path(cmd[1]).name, *cmd[2:]))),
-        run_predictions=lambda e: {"ppr": {5: [1, 2]}},
+        run_predictions=lambda e: {"ppr": {5: [1, 2]}}, sync_wind=lambda e: ran.append("wind"),
         build_board=lambda e, season: ran.append(("board", season)) or 3,
         BACKTEST=trained.root / "model_artifacts" / "backtest.parquet")
     assert ran == [("ingest.py", "--seasons", "2026", "--refresh-current"),
-                   ("build_features.py",), ("train.py",), ("market", 2026, 5), ("board", 2027)]
+                   ("build_features.py",), ("train.py",), ("market", 2026, 5), "wind",
+                   ("board", 2027)]
     assert "continuing without it" in caplog.text
 
     store, path = space["store_backtest"], trained.root / "model_artifacts" / "backtest.parquet"
@@ -316,6 +330,31 @@ def test_refresh_runs_every_step_and_survives_a_failing_one(trained, caplog):
     with trained.engine.begin() as conn:
         conn.execute(text("update player_weeks set x_points = null where season < 2026"))
     assert space["needs_backfill"](trained.engine)
+
+
+def test_wind_is_stored_for_the_coming_week_and_lowers_passers(trained, monkeypatch):
+    from ffproj.ingest import weather
+    asked = []
+
+    def hourly(stadium, start, end):
+        asked.append(stadium)
+        return pd.Series(18.0, index=pd.date_range(start, periods=24 * 9, freq="h"))
+    monkeypatch.setattr(weather, "hourly_wind", hourly)
+    model, _ = predict.load_production_model("ppr")
+    calm = predict.project_weeks(predict.load_tables(trained.engine), 2026, [5], model)[5]
+    # Week 5 is on 20 September and week 6 four days later: both within the week.
+    assert weather.sync_wind(trained.engine, today=date(2026, 9, 18)) == 8
+    assert asked == ["BUF00"]  # one request per stadium
+    games = table(trained, "games").query("season == 2026")
+    assert (games.groupby("week")["wind"].count() > 0).to_dict() == {
+        1: False, 2: False, 3: False, 4: False, 5: True, 6: True}
+    windy = predict.project_weeks(predict.load_tables(trained.engine), 2026, [5], model)[5]
+    lost = (calm["mean"] - windy["mean"]).groupby(calm["position"]).mean()
+    assert lost.round(6).to_dict() == {"DEF": 0, "K": 0.8, "QB": 2, "RB": 0, "TE": 1, "WR": 1}
+    # The next schedule load must not wipe the forecast.
+    run_script(trained, "ingest", "--seasons", 2026, "--refresh-current")
+    assert table(trained, "games")["wind"].notna().sum() == 8
+    assert weather.sync_wind(trained.engine, today=date(2027, 3, 1)) == 0
 
 
 def test_refresh_before_a_season_starts(trained, monkeypatch):
