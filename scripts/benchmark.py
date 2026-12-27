@@ -33,7 +33,7 @@ from ffproj.models import evaluate as ev
 from ffproj.models.baselines import season_avg_baseline
 from ffproj.models.blend import blend, market_wide
 from ffproj.models.pairs import CLOSE, calibration, right_calls
-from ffproj.models.train import BASE_PARAMS, OFFENSE_PARAMS, fit_model_set
+from ffproj.models.train import BASE_PARAMS, OFFENSE_PARAMS, ModelSet, fit_model_set
 from ffproj.models.wind import apply_wind
 
 SEASONS = (2023, 2024, 2025, 2026)
@@ -64,21 +64,37 @@ def walk_forward(job: tuple[str, int]) -> pd.DataFrame:
     return pd.concat([p for p in parts if not p.empty], ignore_index=True).assign(fmt=fmt)
 
 
-def replay(df: pd.DataFrame, season: int, positions: list[str], columns, model: str,
-           **fit) -> pd.DataFrame:
-    """One production model (`model_artifacts/current/<model>`) refit on the seasons before
-    `season`, and its predictions for that season."""
+def typed(df: pd.DataFrame, positions: list[str]) -> pd.DataFrame:
     df = df[df["position"].isin(positions)].copy()
     df["position"] = pd.Categorical(df["position"].astype(str), categories=positions)
-    train, test = df[df["season"] < season], df[df["season"] == season].copy()
+    return df
+
+
+def refit(df: pd.DataFrame, season: int, positions: list[str], columns, model: str,
+          **fit) -> ModelSet | None:
+    """One production model (`model_artifacts/current/<model>`) refit on the seasons before
+    `season`. None if there is nothing to train on."""
+    df = typed(df, positions)
+    train = df[df["season"] < season]
     model_dir = PROJECT_ROOT / "model_artifacts" / "current" / model
-    if train.empty or test.empty or not (model_dir / "meta.json").exists():
-        return pd.DataFrame()
+    if train.empty or not (model_dir / "meta.json").exists():
+        return None
     meta = json.loads((model_dir / "meta.json").read_text())
     rounds = {k: lgb.Booster(model_file=str(model_dir / f"{k}.txt")).current_iteration()
               for k in meta["keys"]}
     ms = fit_model_set(train, columns(df), False, rounds=rounds, **fit)
     ms.quantile_offsets = meta["quantile_offsets"]
+    return ms
+
+
+def replay(df: pd.DataFrame, season: int, positions: list[str], columns, model: str,
+           **fit) -> pd.DataFrame:
+    """refit() and its predictions for `season`."""
+    df = typed(df, positions)
+    test = df[df["season"] == season].copy()
+    ms = None if test.empty else refit(df, season, positions, columns, model, **fit)
+    if ms is None:
+        return pd.DataFrame()
     test["season_avg"] = season_avg_baseline(test)
     test["position"] = test["position"].astype(str)
     return pd.concat([test[[*KEY, "team", "position", Y, "season_avg"]], ms.predict(
