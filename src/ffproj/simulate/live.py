@@ -2,7 +2,7 @@
 
 import pandas as pd
 
-from ffproj.simulate.engine import QCOLS, Book
+from ffproj.simulate.engine import QCOLS, Book, counting
 from ffproj.simulate.league import League
 
 # How fast a range closes: (share of the game left) ** this. Independent plays would give 0.5
@@ -21,7 +21,8 @@ def lock_started(book: Book, league: League, left: dict[str, float]) -> Book:
       `start_rank` keeps them in the lineup. (A defense opens with its shutout points and loses
       them, so its points so far are weighed by the time played instead of added up);
     * on a bench, or a free agent: dropped for this week (nobody can start them any more).
-      Picking one because he scored well would be hindsight.
+      Picking one because he scored well would be hindsight. (In best ball nobody is on the
+      bench: the whole roster can still count.)
 
     Needs the platform's lineups and live points (Sleeper). Teams whose lineup we don't know
     keep their projections. The input book isn't changed.
@@ -31,8 +32,8 @@ def lock_started(book: Book, league: League, left: dict[str, float]) -> Book:
     started_teams = {t for t, share in left.items() if share < 1}
     if not started_teams or proj is None or proj.empty or not league.live_points:
         return book
-    unknown = {p for t in league.teams if not t.starters for p in t.player_ids}
-    lineups = {p for t in league.teams for p in t.starters if p}
+    unknown = {p for t in league.teams if not counting(t, league) for p in t.player_ids}
+    lineups = {p for t in league.teams for p in counting(t, league) if p}
     begun = proj["team"].isin(started_teams) & ~proj.index.isin(unknown)
     keep = proj[~begun | proj.index.isin(lineups)].copy()
     cols = ["mean", *QCOLS]

@@ -144,13 +144,43 @@ def assign_slots(cands: list[tuple[float, str, str]], slots: dict) -> list[tuple
     return starters
 
 
+def best_ball_points(roster: list[str], lookup: dict, slots: dict, draw) -> np.ndarray | float:
+    """A best ball team's points in each simulation: its best lineup given what everyone
+    scored. draw(player) is his simulated points; lookup is the week's week_lookup.
+
+    The same greedy filling as assign_slots, for all simulations at once: each slot, most
+    restrictive first, takes the top scorer who is eligible and not used yet.
+    """
+    ids = [p for p in dict.fromkeys(roster) if p in lookup]
+    if not ids:
+        return 0.0
+    points = np.array([draw(p) for p in ids], dtype=float)
+    pos = np.array([lookup[p][0] for p in ids])
+    sims = np.arange(points.shape[1])
+    total = np.zeros(points.shape[1])
+    for slot in sorted((s for s in slots if s in SLOT_ELIGIBILITY),
+                       key=lambda s: len(SLOT_ELIGIBILITY[s])):
+        rows = np.flatnonzero(np.isin(pos, list(SLOT_ELIGIBILITY[slot])))
+        for _ in range(slots[slot] if len(rows) else 0):
+            best = rows[points[rows].argmax(axis=0)]
+            got = points[best, sims]
+            total += np.where(np.isfinite(got), got, 0.0)  # -inf: nobody left for this slot
+            points[best, sims] = -np.inf
+    return total
+
+
+def counting(team, league: League) -> list:
+    """The players who can score for a team this week: its lineup, or in best ball anyone."""
+    return team.player_ids if league.best_ball else team.starters
+
+
 def locked_starters(league: League, book: Book) -> dict[str, str]:
     """{player: the team that started him}, for this week's starters whose game has begun."""
     proj = book.get(league.current_week)
     if proj is None or "left" not in proj:  # set by simulate.live
         return {}
     begun = set(proj.index[proj["left"] < 1])
-    return {p: t.team_id for t in league.teams for p in t.starters if p in begun}
+    return {p: t.team_id for t in league.teams for p in counting(t, league) if p in begun}
 
 
 def roster_this_week(roster: list[str], team_id: str, locked: dict[str, str]) -> list[str]:
@@ -164,10 +194,12 @@ def roster_this_week(roster: list[str], team_id: str, locked: dict[str, str]) ->
 
 def team_scores(rosters: dict[str, list[str]], book: Book, draws: Draws, weeks: list[int],
                 slots: dict, unavailable_first_week: set | None = None,
-                locked: dict[str, str] | None = None) -> dict[str, np.ndarray]:
+                locked: dict[str, str] | None = None, best_ball: bool = False,
+                ) -> dict[str, np.ndarray]:
     """Simulated points per team: {team_id: array (n_weeks, n_sims)}. `locked` is this
     week's locked_starters."""
     out = {}
+    lookups = {w: week_lookup(book[w]) if w in book else {} for w in weeks} if best_ball else {}
     for tid in sorted(rosters):
         weekly = []
         for wi, w in enumerate(weeks):
@@ -177,6 +209,10 @@ def team_scores(rosters: dict[str, list[str]], book: Book, draws: Draws, weeks: 
                 roster = [p for p in roster if p not in unavailable_first_week]
             if wi == 0:
                 roster = roster_this_week(roster, tid, locked or {})
+            if best_ball:
+                weekly.append(np.zeros(draws.n_sims) + best_ball_points(
+                    roster, lookups[w], slots, lambda p, w=w: draws.get(w, p)))
+                continue
             starters = choose_lineup(roster, proj, slots)
             pts = np.zeros(draws.n_sims)
             for pid in starters:
@@ -197,7 +233,7 @@ def playoff_odds(league: League, book: Book, n_sims: int = DEFAULT_SIMS, seed: i
         draws = draw_players(book, {p for r in rosters.values() for p in r}, sim_weeks, n_sims,
                              seed)
     scores = team_scores(rosters, book, draws, sim_weeks, league.slots,
-                         league.unavailable_now, locked_starters(league, book))
+                         league.unavailable_now, locked_starters(league, book), league.best_ball)
     return season_odds(league, scores)
 
 

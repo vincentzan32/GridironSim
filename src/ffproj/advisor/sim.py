@@ -20,6 +20,7 @@ import pandas as pd
 from ffproj.simulate.distributions import at_quantiles
 from ffproj.simulate.engine import (
     QCOLS,
+    best_ball_points,
     lineup_from_lookup,
     locked_starters,
     roster_this_week,
@@ -106,12 +107,20 @@ class Evaluator:
             out = out + self.draw(pid, week)
         return out
 
+    def week_scores(self, team_id: str, roster: list[str], week: int) -> np.ndarray:
+        if not self.league.best_ball:
+            return self.lineup_scores(self.team_lineup(team_id, roster, week), week)
+        if week == self.league.current_week:
+            roster = roster_this_week(roster, team_id, self.locked)
+        return np.zeros(self.n_sims) + best_ball_points(
+            roster, self.lookups.get(week, {}), self.league.slots, lambda p: self.draw(p, week))
+
     def scores(self, team_id: str, roster: list[str]) -> np.ndarray:
         """Simulated points of the team's best lineup: array (len(weeks), n_sims)."""
         key = (team_id, frozenset(roster))
         if key not in self._scores:
             self._scores[key] = np.array(
-                [self.lineup_scores(self.team_lineup(team_id, roster, w), w) for w in self.weeks]
+                [self.week_scores(team_id, roster, w) for w in self.weeks]
             ).reshape(len(self.weeks), self.n_sims)
         return self._scores[key]
 

@@ -112,7 +112,8 @@ def test_no_trade_ideas_after_the_deadline():
     lg.trade_deadline = lg.current_week - 1
     r = advise(build_context(lg, "T0", make_book(), players_table(), None, None, season=2026,
                              n_sims=200, seed=0))
-    assert r["trades"] == {"open": False, "deadline": 2, "two_team": [], "three_way": []}
+    assert r["trades"] == {"open": False, "deadline": 2, "two_team": [], "three_way": [],
+                           "closed_note": "The trade deadline (week 2) has passed."}
     assert r["start_sit"]["best"]  # the rest of the advice is still there
 
 
