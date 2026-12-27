@@ -21,6 +21,7 @@ class Projection(BaseModel):
     season: int
     week: int
     injury: str | None = None  # Sleeper's status at the last refresh ("Questionable"...)
+    game: str | None = None    # "live" or "final" once his game has started
     mean: float
     quantiles: dict[str, float]  # "0.05" ... "0.95"
 

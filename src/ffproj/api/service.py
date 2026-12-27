@@ -170,11 +170,16 @@ class Service:
         return season, w, book[w]
 
     @staticmethod
-    def to_projection(pid: str, row: pd.Series, season: int, week: int) -> dict:
+    def to_projection(pid: str, row: pd.Series, season: int, week: int,
+                      left: dict[str, float] | None = None) -> dict:
+        """`left` is games_left for that week, to mark games that have started: the numbers
+        shown are still the ones from before kickoff."""
+        share = (left or {}).get(row.get("team"), 1)
         return {
             "player_id": pid, "name": row.get("player_name"), "position": row["position"],
             "team": row.get("team"), "opponent": row.get("opponent"),
             "injury": row.get("injury") or None,
+            "game": None if share == 1 else "live" if share else "final",
             "season": season, "week": week, "mean": round(float(row["mean"]), 2),
             "quantiles": {c[1:]: round(float(row[c]), 2) for c in QCOLS},
         }
