@@ -77,10 +77,16 @@ def _edge_cached(response: Response) -> None:
     For 5 minutes it reuses an answer; for the next 3 hours it still replies at once with
     that answer while fetching a new one behind it, so visitors don't wait for a sleeping
     server and database to wake up. Browsers always ask the CDN. Errors aren't cached (they
-    don't carry this header), and neither is anything about a league.
+    don't carry this header), and neither is anything about a league except matchups.
     """
     response.headers["Cache-Control"] = (
         "public, max-age=0, s-maxage=300, stale-while-revalidate=10800")
+
+
+def _edge_minute(response: Response) -> None:
+    """Matchup pages ask again every minute while games are on. Everyone in a league gets the
+    same answer, so the CDN shares it for a minute instead of simulating once per viewer."""
+    response.headers["Cache-Control"] = "public, max-age=0, s-maxage=60"
 
 
 EDGE = [Depends(_edge_cached)]
@@ -119,7 +125,8 @@ def projections(week: int | None = None, position: str | None = None,
     if position:
         proj = proj[proj["position"] == position.upper()]
     proj = proj.sort_values("mean", ascending=False).head(limit)
-    return [svc.to_projection(pid, r, season, w) for pid, r in proj.iterrows()]
+    left = svc.games_left(season, w)
+    return [svc.to_projection(pid, r, season, w, left) for pid, r in proj.iterrows()]
 
 
 @router.get("/players/{player_id}/projection", response_model=schemas.PlayerDetail,
@@ -133,7 +140,8 @@ def player_projection(player_id: str, week: int | None = None,
     _, book = svc.book(scoring)
     upcoming = [svc.to_projection(player_id, b.loc[player_id], season, wk)
                 for wk, b in sorted(book.items()) if player_id in b.index]
-    current = (svc.to_projection(player_id, proj.loc[player_id], season, w)
+    current = (svc.to_projection(player_id, proj.loc[player_id], season, w,
+                                 svc.games_left(season, w))
                if player_id in proj.index else None)
     info = svc.player_info(player_id)
     if current is None and not upcoming and info is None:
@@ -187,8 +195,9 @@ def start_sit(a: str, b: str, week: int | None = None,
         if pid not in proj.index:
             raise HTTPException(404, f"player {pid} has no projection for week {w} (bye/out?)")
     r = sim.start_sit(proj, a, b, n_sims=n_sims, seed=0)
-    return {"week": w, "a": svc.to_projection(a, proj.loc[a], season, w),
-            "b": svc.to_projection(b, proj.loc[b], season, w),
+    left = svc.games_left(season, w)
+    return {"week": w, "a": svc.to_projection(a, proj.loc[a], season, w, left),
+            "b": svc.to_projection(b, proj.loc[b], season, w, left),
             "p_a": r["p_a"], "p_b": r["p_b"], "a_range": r["a"], "b_range": r["b"],
             "margin": r["margin"], "n_sims": n_sims}
 
@@ -258,7 +267,8 @@ def playoff_odds(request: Request, n_sims: int = Query(sim.DEFAULT_SIMS, ge=500,
             "teams": odds.replace({np.nan: None}).to_dict(orient="records")}
 
 
-@router.get("/league/matchups", response_model=schemas.Matchups)
+@router.get("/league/matchups", response_model=schemas.Matchups,
+            dependencies=[Depends(_edge_minute)])
 def league_matchups(request: Request, league_key: str | None = LEAGUE_Q,
                     svc: Service = Depends(get_service)):
     """This week's games: both lineups, points so far, projected finals and win chances."""

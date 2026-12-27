@@ -1,11 +1,13 @@
 """During the week: points already scored are facts, only the rest is a projection."""
 
-import numpy as np
 import pandas as pd
 
 from ffproj.simulate.engine import QCOLS, Book
 from ffproj.simulate.league import League
 
+# How fast a range closes: (share of the game left) ** this. Independent plays would give 0.5
+# (a square root); real games stay a little wilder late (scripts/live_check.py).
+SPREAD_POWER = 0.4
 LOCKED = 1000.0  # added to a started player's start_rank: he can't leave the lineup
 
 
@@ -15,10 +17,9 @@ def lock_started(book: Book, league: League, left: dict[str, float]) -> Book:
     `left` maps NFL teams to the share of their game still to play (1 = not started, 0 = over;
     a team that isn't in it hasn't started). Players whose game has started:
     * in a fantasy lineup: the points they have, plus their projection for the time left. Their
-      range narrows with the square root of that time, as the spread of a running total does,
-      and closes completely at the final whistle. `start_rank` keeps them in the lineup. (A
-      defense opens with its shutout points and loses them, so its points so far are weighed
-      by the time played instead of added up);
+      range narrows with that time (SPREAD_POWER) and closes completely at the final whistle.
+      `start_rank` keeps them in the lineup. (A defense opens with its shutout points and loses
+      them, so its points so far are weighed by the time played instead of added up);
     * on a bench, or a free agent: dropped for this week (nobody can start them any more).
       Picking one because he scored well would be hindsight.
 
@@ -44,7 +45,7 @@ def lock_started(book: Book, league: League, left: dict[str, float]) -> Book:
     defense = keep.loc[locked, "position"].astype(str) == "DEF"
     now = points.where(~defense, (1 - share) * points) + share * before
     for c in QCOLS:
-        keep.loc[locked, c] = now + np.sqrt(share) * (keep.loc[locked, c] - before)
+        keep.loc[locked, c] = now + share ** SPREAD_POWER * (keep.loc[locked, c] - before)
     keep.loc[locked, "mean"] = now
     keep.loc[locked, "start_rank"] = LOCKED + now
     keep["left"] = 1.0

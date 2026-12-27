@@ -82,7 +82,9 @@ def test_meta_and_health(client):
 def test_only_shared_data_is_cached_by_the_cdn(client):
     for path in ("/meta", "/projections", "/players/search?q=T0"):
         assert "s-maxage" in client.get(path).headers["cache-control"], path
-    for path in ("/league/playoff-odds?n_sims=500", "/league/matchups", "/health",
+    matchups = client.get("/league/matchups").headers["cache-control"]
+    assert "s-maxage=60" in matchups and "stale" not in matchups
+    for path in ("/league/playoff-odds?n_sims=500", "/health",
                  "/players/nobody/projection"):  # a league's own data, and errors
         assert "cache-control" not in client.get(path).headers, path
 
@@ -156,6 +158,17 @@ def test_league_odds_and_trade(client):
     bad = client.post("/trade/evaluate", json={
         "team_a": "T0", "team_b": "T3", "a_gives": ["T3-QB"], "b_gives": ["T3-WR"]})
     assert bad.status_code == 400
+
+
+def test_started_games_are_marked(client, monkeypatch):
+    top = client.get("/projections").json()[0]
+    assert top["game"] is None
+    monkeypatch.setattr(scoreboard, "games_left", lambda season, week: {"AAA": 0.5})
+    assert client.get("/projections").json()[0]["game"] == "live"
+    monkeypatch.setattr(scoreboard, "games_left", lambda season, week: {"AAA": 0.0})
+    detail = client.get(f"/players/{top['player_id']}/projection").json()
+    assert detail["projection"]["game"] == "final"
+    assert not any(u["game"] for u in detail["upcoming"][1:])
 
 
 def test_league_matchups(client, monkeypatch):

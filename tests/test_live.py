@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from ffproj.simulate.engine import playoff_odds
-from ffproj.simulate.live import LOCKED, lock_started
+from ffproj.simulate.live import LOCKED, SPREAD_POWER, lock_started
 from tests.test_advisor import make_book, make_league
 
 A = ["a_qb", "a_rb1", "a_rb2", "a_wr1", "a_wr2", "a_te", "a_wr3"]
@@ -46,8 +46,8 @@ def test_a_game_in_progress_adds_the_time_left(league):
     before = make_book()[3].loc["a_qb"]
     now = lock_started(make_book(), league, {"A": 0.25})[3].loc["a_qb"]
     assert now["mean"] == pytest.approx(12 + 0.25 * before["mean"])
-    # A quarter of the time left: half the spread.
-    assert now["q0.90"] - now["mean"] == pytest.approx((before["q0.90"] - before["mean"]) / 2)
+    assert now["q0.90"] - now["mean"] == pytest.approx(
+        0.25 ** SPREAD_POWER * (before["q0.90"] - before["mean"]))
     assert now["left"] == 0.25 and not now["final"]
 
 

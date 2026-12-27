@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api, type PlayerHit, type Projection } from '../api'
 import { RangeAxis, RangeBar, RangeKey, WinSplit } from '../components/charts'
-import { EmptyState, ErrorBox, Icon, InjuryTag, Loading, PageTitle, PlayerSearch, PositionBadge } from '../components/ui'
+import { EmptyState, ErrorBox, GameTag, Icon, InjuryTag, Loading, PageTitle, PlayerSearch, PositionBadge } from '../components/ui'
 import { pct, pts, useAsync, useWidth } from '../hooks'
 
 const BAR_W = 380
@@ -81,6 +81,10 @@ export default function StartSit() {
             </div>
           </section>
 
+          {(r.a.game || r.b.game) && (
+            <p className="card px-5 py-4 text-sm" role="note"><strong>{r.a.game && r.b.game ? 'Both games have started.' : 'Too late for one of these.'}</strong>{' '}
+              <span className="muted">{[r.a, r.b].filter((p) => p.game).map((p) => p.name).join(' and ')} already kicked off. These are the numbers from before kickoff.</span></p>
+          )}
           <div className="grid gap-5 md:grid-cols-2">
             <PlayerCard p={r.a} prob={r.p_a} color="var(--series-1)" winner={aWins} />
             <PlayerCard p={r.b} prob={r.p_b} color="var(--series-2)" winner={!aWins} />
@@ -121,6 +125,7 @@ function PlayerCard({ p, prob, color, winner }: { p: Projection; prob: number; c
         <span className="font-semibold">{p.name}</span>
         <span className="faint text-xs font-medium">{p.team} vs {p.opponent}</span>
         <InjuryTag status={p.injury} />
+        <GameTag game={p.game} />
         {winner && <span className="ml-auto rounded-full px-2 py-0.5 text-[11px] font-bold"
           style={{ background: 'var(--good-soft)', color: 'var(--good)' }}>START</span>}
       </div>

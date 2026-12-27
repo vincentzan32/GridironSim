@@ -140,7 +140,7 @@ src/ffproj/
   simulate/  quantile sampling, lineups, start/sit, playoff odds, trades
   db/        SQLAlchemy models, idempotent upserts, Alembic migrations
   api/       FastAPI routes, schemas, service layer
-scripts/     ingest, build_features, train, predict, refresh (scheduled job)
+scripts/     ingest, build_features, train, predict, refresh (scheduled job), accuracy checks
 frontend/    React + TypeScript + Tailwind, hand-built SVG charts
 ```
 
@@ -259,8 +259,12 @@ perturbation test covers these features ([context.py](src/ffproj/features/contex
   no correlation, so they stay independent.
 - **Live games:** ESPN's public scoreboard gives the time left in each NFL game. A started
   player counts for his points so far plus his projection for the time left, and his range
-  narrows with the square root of that time ([live.py](src/ffproj/simulate/live.py)). It's a
-  simple model: it doesn't know the score, who has the ball, or who left hurt.
+  narrows as the clock runs ([live.py](src/ffproj/simulate/live.py)). Checked on play-by-play:
+  a hot start says almost nothing about the rest of a game, so adding is right, and a range
+  that shrinks a little slower than a square root of the time left fits best. Chosen on 2025;
+  on 2026, 80–81% of lineup totals landed in the 80% range, against 72–78% with a square root
+  ([`reports/live.md`](reports/live.md)). It doesn't know the score, who has the ball, or who
+  left hurt.
 - **Lineups are chosen by projection, then scored by sampled outcomes.** Choosing the best
   lineup after seeing the outcomes would be hindsight and would inflate every team.
 - **Points already scored don't move.** Dropping or trading a player whose game has begun

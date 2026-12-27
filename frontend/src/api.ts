@@ -13,6 +13,7 @@ export interface Projection {
   season: number
   week: number
   injury: string | null
+  game: 'live' | 'final' | null // once his game has started
   mean: number
   quantiles: Quantiles
 }
