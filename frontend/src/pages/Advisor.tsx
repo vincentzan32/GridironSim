@@ -4,7 +4,7 @@ import {
   advisorApi, ApiError, type AdvisorPlayer, type AdvisorReport, type ChatTurn, type StashAdvice,
   type StreamAdvice, type ThreeWayTrade, type TwoTeamTrade, type WaiverAdvice,
 } from '../api'
-import { EmptyState, ErrorBox, Icon, InjuryTag, Loading, PageTitle, PositionBadge, StatTile } from '../components/ui'
+import { EmptyState, ErrorBox, Icon, InjuryTag, Loading, PageTitle, PositionBadge, SeasonOver, StatTile } from '../components/ui'
 import { pct, pts, useAsync } from '../hooks'
 import { platformName, SCORING_LABEL, useLeague } from '../league'
 
@@ -373,6 +373,8 @@ export default function Advisor() {
   if (teams.error) return <>{title}<ErrorBox error={teams.error} /></>
   if (!teams.data) return <>{title}<Loading label="Loading league…" /></>
   const r = report.data && report.data.team.team_id === teamId ? report.data : undefined
+
+  if (r?.season_over) return <div data-testid="advisor-report"><PageTitle eyebrow="Advisor" title="See you next season" /><SeasonOver /></div>
 
   return (
     <div>

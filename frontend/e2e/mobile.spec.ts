@@ -41,6 +41,7 @@ test('every page fits the screen: nothing scrolls sideways', async ({ page }) =>
     ['/trade', () => expect(page.getByText('Team A')).toBeVisible()],
     ['/matchups', () => expect(page.getByTestId('matchup').first()).toBeVisible({ timeout: 45_000 })],
     ['/playoffs', () => expect(page.locator('table tbody tr').first()).toBeVisible({ timeout: 45_000 })],
+    ['/playoffs/review', () => expect(page.getByText('How this works')).toBeVisible({ timeout: 45_000 })],
     ['/accuracy', () => expect(page.getByText('How this works')).toBeVisible()],
     ['/draft', async () => {
       await page.getByRole('button', { name: 'Start drafting' }).click()

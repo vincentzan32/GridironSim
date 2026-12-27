@@ -22,7 +22,7 @@ from sqlalchemy import Engine, text
 from ffproj.config import ALL_POSITIONS, PROJECT_ROOT, SCORING_FORMATS
 from ffproj.db.models import DraftPlayer
 from ffproj.db.upsert import upsert_df
-from ffproj.ingest.league import _norm_name
+from ffproj.ingest.sleeper_players import norm_name
 
 log = logging.getLogger(__name__)
 
@@ -78,7 +78,7 @@ def with_player_ids(adp: pd.DataFrame, players: pd.DataFrame) -> pd.DataFrame:
     """ADP rows with our player id. Someone we can't match keeps "sleeper-<id>": a rookie can
     be drafted before nflverse knows him."""
     ids = players.dropna(subset=["sleeper_id"]).drop_duplicates("sleeper_id")
-    names = {(_norm_name(n), p): g for g, n, p in zip(
+    names = {(norm_name(n), p): g for g, n, p in zip(
         players["gsis_id"], players["name"].fillna(""), players["position"], strict=True)}
     d = adp.copy()
     d["player_id"] = d["sleeper_id"].astype(str).map(
@@ -86,7 +86,7 @@ def with_player_ids(adp: pd.DataFrame, players: pd.DataFrame) -> pd.DataFrame:
     dst = d["position"] == "DEF"
     d.loc[dst, "player_id"] = d.loc[dst, "sleeper_id"].replace({"LAR": "LA"})
     # nflverse has no Sleeper id for some players: fall back to name and position.
-    by_name = pd.Series([names.get((_norm_name(n), p)) for n, p in
+    by_name = pd.Series([names.get((norm_name(n), p)) for n, p in
                          zip(d["name"], d["position"], strict=True)], index=d.index, dtype=object)
     d["player_id"] = d["player_id"].fillna(by_name)
     d["player_id"] = d["player_id"].fillna("sleeper-" + d["sleeper_id"].astype(str))

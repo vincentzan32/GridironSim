@@ -10,6 +10,7 @@ import time
 import httpx
 
 from ffproj.ingest.clean import CHART_TEAM_FIXES
+from ffproj.ingest.tls import certificates
 
 log = logging.getLogger(__name__)
 
@@ -50,7 +51,8 @@ def games_left(season: int, week: int) -> dict[str, float] | None:
     if hit and time.time() - hit[0] < CACHE_TTL:
         return hit[1]
     try:
-        r = httpx.get(URL, params={"dates": season, "seasontype": 2, "week": week}, timeout=5)
+        r = httpx.get(URL, params={"dates": season, "seasontype": 2, "week": week}, timeout=5,
+                      verify=certificates())
         r.raise_for_status()
         left = parse_scoreboard(r.json())
     except Exception as e:

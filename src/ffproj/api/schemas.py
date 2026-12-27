@@ -237,6 +237,7 @@ class PlayoffOdds(BaseModel):
     median_game: bool = False   # every team also plays the league median each week
     reseed: bool = False        # playoff bracket re-seeds each round
     current_week: int = 0
+    season_over: bool = False   # the league's last game has been played
     bracket: list[BracketGame] = []
     teams: list[TeamOdds]
 
@@ -275,9 +276,54 @@ class Matchups(BaseModel):
     league: str
     week: int
     playoffs: bool
+    season_over: bool
     live: bool                     # an NFL game is being played right now
     has_live_points: bool          # the platform gives points during games (Sleeper)
     games: list[MatchupGame]
+
+
+class ReviewWeek(BaseModel):
+    week: int
+    points: float
+    opponent: str | None           # team id; None = no game
+    opponent_points: float | None
+    result: float | None           # 1 win, 0.5 tie, 0 loss
+    all_play: float | None         # share of the other teams this score would have beaten
+    started: float | None          # points from the lineup the manager set (None: unknown)
+    best: float | None             # ... from the best possible lineup, in hindsight
+    ours: float | None             # ... from the lineup our projections would have picked
+    win_prob: float | None         # our chance of winning, before kickoff
+
+
+class ReviewTeam(BaseModel):
+    team_id: str
+    name: str
+    wins: int
+    losses: int
+    ties: int
+    points: float
+    expected_wins: float           # wins against an average opponent each week
+    luck: float                    # wins minus expected wins
+    lineup_weeks: int              # weeks behind the next three totals (0: no lineups known)
+    started: float
+    best: float
+    ours: float
+    weeks: list[ReviewWeek]
+
+
+class ReviewChances(BaseModel):
+    """How often the team we favored won."""
+    games: int
+    favorite_chance: float         # average chance we gave the favorite
+    favorite_won: float
+    brier: float                   # mean squared error; always saying 50% scores 0.25
+
+
+class SeasonReview(BaseModel):
+    league: str
+    season: int
+    chances: ReviewChances | None
+    teams: list[ReviewTeam]        # best record first; empty before week 1 is over
 
 
 class RosterPlayer(BaseModel):
@@ -316,6 +362,7 @@ class LeagueInfo(BaseModel):
     unmatched_players: list[dict]
     notes: list[str] = []
     bench_slots: int | None = None
+    season_over: bool = False
     trades_open: bool = True
 
 
@@ -528,6 +575,7 @@ class AdvisorReport(BaseModel):
     season: int
     week: int
     weeks: list[int]
+    season_over: bool = False      # nothing left to advise on
     n_sims: int
     seed: int
     odds: AdvisorOdds
