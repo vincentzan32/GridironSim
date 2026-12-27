@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, type DraftBoard, type DraftBoardPlayer, type LeagueInfo } from '../api'
+import type { Sale } from '../auction'
+import { AuctionRoom } from '../components/AuctionRoom'
+import { MyTeam } from '../components/DraftTeam'
+import { slotLabel } from '../components/slots'
 import { EmptyState, ErrorBox, Icon, Loading, PageTitle, PositionBadge, Segmented, StatTile } from '../components/ui'
 import {
-  botPick, lineup, nextPick, rng, rounds, SLOT_ELIGIBLE, standings, teamAt, totalPicks,
+  botPick, nextPick, rng, rounds, SLOT_ELIGIBLE, standings, teamAt, totalPicks,
   type Advice, type DraftConfig, type DraftPlayer,
 } from '../draft'
 import { pct, useAsync } from '../hooks'
@@ -11,17 +15,16 @@ import {
   configOf, fetchDraft, fetchPicks, hasTradedPicks, openDrafts, parseDraftLink, progressOf, type Progress, type SleeperDraft,
 } from '../sleeperDraft'
 
-const MODES = ['Mock draft', 'Real draft'] as const
+const MODES = ['Mock draft', 'Real draft', 'Auction'] as const
 type Mode = (typeof MODES)[number]
 const SLOTS = Object.keys(SLOT_ELIGIBLE)
-const SLOT_LABEL: Record<string, string> = { WRRB_FLEX: 'RB/WR', REC_FLEX: 'WR/TE', FLEX: 'Flex', SUPER_FLEX: 'Superflex' }
-const slotLabel = (s: string) => SLOT_LABEL[s] ?? s
 const STANDARD: DraftConfig = { teams: 12, mySlot: 1, slots: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, K: 1, DEF: 1 }, bench: 6 }
 const ADVICE_SIMS = 40
 const POLL_MS = 4000 // how often a followed draft is checked for new picks
 
 interface Saved extends Partial<Omit<Progress, 'picks'>> {
   season: number; mode: Mode; config: DraftConfig; picks: string[]; seed: number
+  auction?: { budget: number; sales: Sale[] }
   follow?: { draft: SleeperDraft; traded: boolean } // a draft on Sleeper that fills in the picks
 }
 
@@ -56,7 +59,7 @@ export default function Draft() {
   // The league only prefills the settings, so a failure to load it isn't an error here.
   const league = useAsync(() => api.league().catch(() => undefined), [])
   const title = (sub: string) => <PageTitle eyebrow={board.data ? `${board.data.season} season` : undefined} title="Draft room" sub={sub} />
-  const intro = 'Practice against computer drafters, or get advice live during your real draft.'
+  const intro = 'Practice against computer drafters, or get advice live during your real draft or auction.'
   if (board.error) return <>{title(intro)}<ErrorBox error={board.error} /></>
   if (!board.data || league.loading) return <>{title(intro)}<Loading label="Loading the draft board…" /></>
   return (
@@ -77,7 +80,13 @@ function Room({ board, preset, leagueName, storage, myUserId }: {
   if (!draft) {
     return <Setup preset={preset} leagueName={leagueName} poolSize={board.players.length} season={board.season} myUserId={myUserId}
       onFollow={(draft, config, traded) => update({ season: board.season, mode: 'Real draft', config, picks: [], seed: Date.now() % 1e6, follow: { draft, traded } })}
+      onAuction={(config, budget) => update({ season: board.season, mode: 'Auction', config, picks: [], seed: Date.now() % 1e6, auction: { budget, sales: [] } })}
       onStart={(mode, config) => update(advanceBots(board.players, { season: board.season, mode, config, picks: [], seed: Date.now() % 1e6 }))} />
+  }
+  if (draft.auction) {
+    const { budget, sales } = draft.auction
+    return <AuctionRoom players={board.players} config={draft.config} budget={budget} sales={sales}
+      onSales={(sales) => update({ ...draft, auction: { budget, sales } })} onNew={() => update(null)} />
   }
   return <Live key={draft.seed} board={board} draft={draft} update={update} />
 }
@@ -116,12 +125,16 @@ const unlisted = (id: string): DraftPlayer => ({ player_id: id, name: 'Unlisted 
 
 // ---------------------------------------------------------------- setup
 
-function Setup({ preset, leagueName, poolSize, season, myUserId, onStart, onFollow }: {
+function Setup({ preset, leagueName, poolSize, season, myUserId, onStart, onFollow, onAuction }: {
   preset: DraftConfig; leagueName?: string; poolSize: number; season: number; myUserId?: string
+  onAuction: (c: DraftConfig, budget: number) => void
   onStart: (m: Mode, c: DraftConfig) => void; onFollow: (d: SleeperDraft, c: DraftConfig, traded: boolean) => void
 }) {
   const [mode, setMode] = useState<Mode>('Mock draft')
   const [c, setC] = useState(preset)
+  const [budgetText, setBudget] = useState('200')
+  const budget = /^\d{1,5}$/.test(budgetText) ? Number(budgetText) : 0
+  const auction = mode === 'Auction'
   const set = (patch: Partial<DraftConfig>) => setC((o) => {
     const next = { ...o, ...patch }
     return { ...next, mySlot: Math.min(next.mySlot, next.teams) }
@@ -138,13 +151,17 @@ function Setup({ preset, leagueName, poolSize, season, myUserId, onStart, onFoll
       <p className="muted mt-2 text-sm">
         {mode === 'Mock draft'
           ? 'The computer drafts for the other teams. You get advice on every pick.'
+          : auction ? 'Enter each sale and see what every player left is worth to you, as the money in the room runs down.'
           : 'Follow a draft on Sleeper, or enter each pick yourself, and get advice when you’re up.'}
         {leagueName && <> Settings start from {leagueName}.</>}
       </p>
       {mode === 'Real draft' && <Follow season={season} myUserId={myUserId} onFollow={onFollow} />}
       <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3">
         <Num label="Teams" value={c.teams} min={2} max={20} onChange={(teams) => set({ teams })} />
-        <Num label="Your draft spot" value={c.mySlot} min={1} max={c.teams} onChange={(mySlot) => set({ mySlot })} />
+        {auction ? (
+          <label className="text-sm"><span className="muted mb-1 block text-xs font-medium">Budget per team ($)</span>
+            <input className="input w-full font-medium" inputMode="numeric" value={budgetText} onChange={(e) => setBudget(e.target.value.trim())} /></label>
+        ) : <Num label="Your draft spot" value={c.mySlot} min={1} max={c.teams} onChange={(mySlot) => set({ mySlot })} />}
         <Num label="Bench spots" value={c.bench} min={0} max={15} onChange={(bench) => set({ bench })} />
       </div>
       <h3 className="mt-6 mb-3 text-sm font-semibold">Starting lineup</h3>
@@ -152,7 +169,9 @@ function Setup({ preset, leagueName, poolSize, season, myUserId, onStart, onFoll
         {SLOTS.map((s) => <Num key={s} label={slotLabel(s)} value={c.slots[s] ?? 0} min={0} max={5} onChange={(n) => setSlot(s, n)} />)}
       </div>
       {tooMany && <p className="mt-4 text-sm" style={{ color: 'var(--critical)' }}>That’s {totalPicks(c)} picks, but the board has {poolSize} players. Use fewer teams or bench spots.</p>}
-      <button className="btn mt-6" disabled={tooMany || empty} onClick={() => onStart(mode, c)}>Start drafting</button>
+      {auction && !empty && budget < rounds(c) && <p className="mt-4 text-sm" style={{ color: 'var(--critical)' }}>Each team needs at least $1 for each of its {rounds(c)} roster spots.</p>}
+      <button className="btn mt-6" disabled={tooMany || empty || (auction && budget < rounds(c))}
+        onClick={() => (auction ? onAuction(c, budget) : onStart(mode, c))}>{auction ? 'Start auction' : 'Start drafting'}</button>
     </div>
   )
 }
@@ -420,33 +439,6 @@ function Available({ players, taken, onPick, mine, onUnlisted }: {
         {!list.length && <p className="muted p-4 text-sm">No players match.</p>}
         {!list.length && onUnlisted && <button className="input mx-4 mb-4 text-sm font-medium" onClick={() => { onUnlisted(); setQ('') }}>Enter as an unlisted player</button>}
       </div>
-    </section>
-  )
-}
-
-function MyTeam({ roster, c }: { roster: DraftPlayer[]; c: DraftConfig }) {
-  const { starting, bench } = lineup(roster, c.slots)
-  const total = starting.reduce((s, x) => s + (x.player?.points ?? 0), 0)
-  return (
-    <section className="card p-5" aria-label="Your team">
-      <div className="mb-3 flex items-baseline justify-between"><h2 className="font-semibold">Your team</h2>
-        <span className="muted tabular text-xs">{Math.round(total)} starter points</span></div>
-      <ul className="space-y-1.5 text-sm">
-        {starting.map((s, i) => (
-          <li key={i} className="flex items-center gap-3">
-            <span className="faint w-16 shrink-0 text-xs font-semibold">{slotLabel(s.slot)}</span>
-            {s.player ? <><span className="truncate font-medium">{s.player.name}</span><span className="muted tabular ml-auto">{Math.round(s.player.points)}</span></>
-              : <span className="faint">Empty</span>}
-          </li>
-        ))}
-        {bench.map((p) => (
-          <li key={p.player_id} className="flex items-center gap-3">
-            <span className="faint w-16 shrink-0 text-xs font-semibold">Bench</span>
-            <span className="muted truncate">{p.name} <span className="faint text-xs">{p.position}</span></span>
-            <span className="faint tabular ml-auto">{Math.round(p.points)}</span>
-          </li>
-        ))}
-      </ul>
     </section>
   )
 }
