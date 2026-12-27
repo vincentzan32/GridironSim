@@ -37,7 +37,7 @@ function PlayerLine({ p, proj = true }: { p: AdvisorPlayer; proj?: boolean }) {
       </span>
       <InjuryTag status={p.injury_status} />
       {proj && p.proj != null && <span className="tabular muted text-xs">{pts(p.proj)} proj</span>}
-      {proj && p.proj == null && p.note && <span className="tag tag-danger">{p.note}</span>}
+      {proj && p.proj == null && p.note && p.note.toLowerCase() !== p.injury_status?.toLowerCase() && <span className="tag tag-danger">{p.note}</span>}
     </span>
   )
 }
@@ -123,8 +123,8 @@ function StartSitCard({ r }: { r: AdvisorReport }) {
       {ss.alerts.length > 0 && (
         <ul className="mb-3 space-y-1.5">
           {ss.alerts.map((a) => (
-            <li key={a} className="card alert pad flex gap-2 text-sm" role="note">
-              <span style={{ color: 'var(--danger)' }}><Icon.alert /></span>{a}
+            <li key={a} className={`card alert pad flex gap-2 text-sm ${a.includes('Questionable') ? 'alert-warning' : ''}`} role="note">
+              <span style={{ color: a.includes('Questionable') ? 'var(--warning)' : 'var(--danger)' }}><Icon.alert /></span>{a}
             </li>
           ))}
         </ul>

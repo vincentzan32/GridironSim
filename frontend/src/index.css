@@ -232,6 +232,8 @@ button, .btn { white-space: nowrap; }
 
   .alert { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, var(--surface)); }
 
+  .alert-warning { border-color: var(--warning); background: color-mix(in srgb, var(--warning) 8%, var(--surface)); }
+
   .data-table { width: 100%; font-size: 0.875rem; }
   .data-table thead th {
     position: sticky;
