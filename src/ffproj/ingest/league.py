@@ -25,8 +25,11 @@ from ffproj.config import (
     get_settings,
     nearest_format,
 )
+from ffproj.ingest.sleeper_players import norm_name
+from ffproj.ingest.tls import certificates
 from ffproj.simulate.engine import n_rounds
 from ffproj.simulate.league import DEFAULT_SLOTS, League, Matchup, Team
+from ffproj.simulate.season import TeamWeek
 
 log = logging.getLogger(__name__)
 
@@ -129,12 +132,6 @@ ESPN_SCORING_IDS = {53: "receptions", 4: "passing_tds", 20: "passing_interceptio
                     25: "rushing_tds", 43: "receiving_tds"}
 
 
-def _norm_name(name: str) -> str:
-    """'Amon-Ra St. Brown Jr.' -> 'amonrastbrown' for fallback name matching."""
-    name = re.sub(r"\b(jr|sr|ii|iii|iv|v)\b\.?", "", name.lower())
-    return re.sub(r"[^a-z]", "", name)
-
-
 def build_id_map(players: pd.DataFrame) -> tuple[dict, dict]:
     """(espn_id -> gsis_id, (normalized name, position) -> gsis_id) from the players table."""
     by_espn = {str(e): g for e, g in zip(players["espn_id"], players["gsis_id"], strict=True)
@@ -142,7 +139,7 @@ def build_id_map(players: pd.DataFrame) -> tuple[dict, dict]:
     by_name = {}
     for g, n, p in zip(players["gsis_id"], players["name"], players["position"], strict=True):
         if isinstance(n, str):
-            by_name.setdefault((_norm_name(n), p), g)
+            by_name.setdefault((norm_name(n), p), g)
     return by_espn, by_name
 
 
@@ -170,7 +167,7 @@ def league_from_espn(espn, players: pd.DataFrame, season: int) -> tuple[League, 
                 continue
             if pl.position not in ALL_POSITIONS:
                 continue
-            gsis = by_espn.get(str(pl.playerId)) or by_name.get((_norm_name(pl.name),
+            gsis = by_espn.get(str(pl.playerId)) or by_name.get((norm_name(pl.name),
                                                                   pl.position))
             if gsis is None:
                 unmatched.append({"team": t.team_name, "name": pl.name,
@@ -208,13 +205,14 @@ def league_from_espn(espn, players: pd.DataFrame, season: int) -> tuple[League, 
     playoff_rounds = espn_playoff_rounds(s, periods)
     league = League(
         name=s.name, season=season,
-        current_week=to_week(espn.current_week),
+        current_week=espn_week(espn),
         regular_season_weeks=to_week(s.reg_season_count),
         playoff_teams=s.playoff_team_count, teams=teams, schedule=schedule, slots=slots,
         tiebreaker=tiebreak, unavailable_now=out_now,
         playoff_weeks=[w for r in playoff_rounds for w in r], playoff_rounds=playoff_rounds,
         actual_scores=espn_playoff_scores(espn, playoff_rounds),
         median_game=bool(getattr(s, "median_scoring", False)),
+        results=espn_results(espn, periods),
     )
     # ESPN scoring items: {statId: points}. 53 is receptions; a league that lists scoring
     # items but not 53 gives 0 per catch (standard). No items at all: we can't tell.
@@ -224,6 +222,30 @@ def league_from_espn(espn, players: pd.DataFrame, season: int) -> tuple[League, 
     league.notes = scoring_notes({f: items[i] for i, f in ESPN_SCORING_IDS.items() if i in items},
                                  league.scoring_format)
     return league, unmatched
+
+
+def espn_week(espn) -> int:
+    """The NFL week in progress. espn_api's `current_week` stops at the league's last week,
+    so the final would never count as over; `scoringPeriodId` keeps going."""
+    return max(int(getattr(espn, "current_week", 0) or 0),
+               int(getattr(espn, "scoringPeriodId", 0) or 0))
+
+
+def espn_results(espn, periods: dict[int, list]) -> list[TeamWeek]:
+    """Every team's score in each finished regular-season matchup (no lineups: ESPN only
+    sends those one week at a time)."""
+    current = espn_week(espn)
+    out = []
+    for t in espn.teams:
+        scores = getattr(t, "scores", None) or []
+        for i, (opp, pts) in enumerate(zip(t.schedule, scores, strict=False), start=1):
+            nfl_weeks = periods.get(i, [i])
+            if i > espn.settings.reg_season_count or nfl_weeks[-1] >= current or pts is None:
+                break
+            bye = opp.team_id == t.team_id
+            out.append(TeamWeek(int(nfl_weeks[0]), str(t.team_id),
+                                None if bye else str(opp.team_id), float(pts)))
+    return out
 
 
 def espn_playoff_rounds(s, periods: dict[int, list]) -> list[list[int]]:
@@ -252,7 +274,7 @@ def espn_playoff_scores(espn, rounds: list[list[int]]) -> dict:
     a two-week round as one total; it goes on the round's first week (the simulator adds up
     a round's weeks, so the total is what counts) and the other weeks get 0.
     """
-    done_before = int(getattr(espn, "current_week", 0) or 0)  # NFL week in progress
+    done_before = espn_week(espn)
     reg = int(espn.settings.reg_season_count)
     out = {}
     for r, weeks in enumerate(rounds):
@@ -388,27 +410,71 @@ def sleeper_playoff_weeks(league: dict) -> list[int]:
     return [w for r in sleeper_playoff_rounds(league) for w in r]
 
 
+def sleeper_week(state: dict, league: dict) -> int:
+    """The fantasy week a Sleeper league is in, from Sleeper's /state/nfl.
+
+    Sleeper starts counting weeks again in the NFL playoffs and the offseason, and moves on to
+    the next season while people still look at last season's league. A league whose season
+    is over is in the week after its last one, so all its games count as played.
+    """
+    reg_end = int((league.get("settings") or {}).get("playoff_week_start") or 15) - 1
+    over = max([reg_end, *sleeper_playoff_weeks(league)]) + 1
+    now, season = int(state.get("season") or 0), int(league.get("season") or 0)
+    phase = state.get("season_type") or "regular"
+    if now > season or (now == season and phase not in ("regular", "pre")):
+        return over
+    if now < season or phase == "pre":
+        return 1
+    return min(max(1, int(state.get("week") or 1)), over)
+
+
+def sleeper_id_lookup(players: pd.DataFrame):
+    """A function from Sleeper id to our player id (None for players we don't have)."""
+    ids = {str(s): g for s, g in zip(players["sleeper_id"], players["gsis_id"], strict=True)
+           if s is not None and not pd.isna(s)}
+    return lambda sid: ids.get(str(sid))
+
+
+def results_from_sleeper(matchups: dict[int, list[dict]], to_gsis) -> list[TeamWeek]:
+    """Finished weeks from raw /matchups/{week} responses: scores, lineups, and what every
+    rostered player scored. A week nobody scored in (not played) is left out."""
+    out = []
+    for week, rows in sorted(matchups.items()):
+        if not any(m.get("points") for m in rows):
+            continue
+        for m in rows:
+            opp = [str(o["roster_id"]) for o in rows if o is not m
+                   and m.get("matchup_id") is not None and o.get("matchup_id") == m["matchup_id"]]
+            # custom_points: a score the commissioner corrected by hand.
+            points = m.get("custom_points")
+            out.append(TeamWeek(
+                week, str(m["roster_id"]), opp[0] if opp else None,
+                float(m.get("points") or 0.0) if points is None else float(points),
+                [g for s in m.get("starters") or [] if (g := to_gsis(s))],
+                {g: float(p or 0.0) for s, p in (m.get("players_points") or {}).items()
+                 if (g := to_gsis(s))}))
+    return out
+
+
+def fetch_sleeper_results(league_id: str, weeks: list[int], players: pd.DataFrame
+                          ) -> list[TeamWeek]:
+    """Every finished week of a Sleeper league."""
+    pages = _sleeper_pages([f"/league/{league_id}/matchups/{w}" for w in weeks])
+    matchups = {w: page or [] for w, page in zip(weeks, pages, strict=True)}
+    return results_from_sleeper(matchups, sleeper_id_lookup(players))
+
+
 def league_from_sleeper(league: dict, rosters: list[dict], users: list[dict],
                         matchups: dict[int, list[dict]], nfl_week: int,
-                        players: pd.DataFrame, directory_gsis: dict[str, str] | None = None,
-                        ) -> tuple[League, list[dict]]:
+                        players: pd.DataFrame) -> tuple[League, list[dict]]:
     """Convert raw Sleeper API JSON into our League. Pure function (no network).
 
     `matchups` maps week -> the /matchups/{week} response for every week we need:
     remaining regular-season weeks (teams sharing a `matchup_id` play each other) and
     completed playoff weeks (their `points` become actual scores in the bracket sim).
-    `directory_gsis` (Sleeper id -> gsis id, from Sleeper's player directory) is a fallback
-    for players the nflverse roster data has no Sleeper id for.
     """
-    by_sleeper = {str(s): g for s, g in zip(players["sleeper_id"], players["gsis_id"],
-                                            strict=True)
-                  if s is not None and not pd.isna(s)}
     gsis_pos = dict(zip(players["gsis_id"], players["position"], strict=True))
-    fallback = directory_gsis or {}
-
-    def to_gsis(sid) -> str | None:
-        g = by_sleeper.get(str(sid)) or fallback.get(str(sid))
-        return g if g in gsis_pos else None
+    to_gsis = sleeper_id_lookup(players)
 
     users_by_id = {u["user_id"]: u for u in users}
     unmatched: list[dict] = []
@@ -501,48 +567,44 @@ def league_from_sleeper(league: dict, rosters: list[dict], users: list[dict],
 
 
 def _sleeper_get(client, path: str):
-    """GET a Sleeper API path. Network trouble becomes a LeagueError (502)."""
+    """GET a Sleeper API path. None if there's no such thing (Sleeper answers 404, or "null");
+    network trouble becomes a LeagueError (502)."""
     import httpx
     try:
         r = client.get(path)
+        if r.status_code == 404:
+            return None
         r.raise_for_status()
         return r.json()
     except (httpx.HTTPError, ValueError) as e:  # ValueError: a body that isn't JSON
         raise LeagueError(f"Sleeper didn't answer ({e.__class__.__name__}); try again.") from e
 
 
-def fetch_sleeper(league_id: str, players: pd.DataFrame) -> tuple[League, list[dict]]:
+def _sleeper_pages(paths: list[str]) -> list:
+    """Several Sleeper pages at once, in the order asked for. One at a time, a league with a
+    whole season ahead of it took 20 round trips."""
+    from concurrent.futures import ThreadPoolExecutor
+
     import httpx
-    with httpx.Client(base_url=SLEEPER_API, timeout=15) as c:
-        def get(path):
-            return _sleeper_get(c, path)
-        league = get(f"/league/{league_id}")
-        if league is None:
-            raise LeagueNotFound(f"No Sleeper league with ID {league_id}.")
-        rosters = get(f"/league/{league_id}/rosters")
-        users = get(f"/league/{league_id}/users")
-        state = get("/state/nfl")
-        reg_end = int((league.get("settings") or {}).get("playoff_week_start") or 15) - 1
-        same_season = str(state.get("season")) == str(league.get("season"))
-        nfl_week = int(state.get("week") or 1) if same_season else reg_end + 1
-        weeks = list(range(max(1, nfl_week), reg_end + 1))
-        # Finished playoff rounds, and the one being played (for points so far).
-        weeks += [w for w in sleeper_playoff_weeks(league) if w <= nfl_week]
-        matchups = {w: get(f"/league/{league_id}/matchups/{w}") or [] for w in weeks}
-    return league_from_sleeper(league, rosters, users, matchups, nfl_week, players,
-                               directory_gsis=_directory_gsis())
+    with (httpx.Client(base_url=SLEEPER_API, timeout=15, verify=certificates()) as c,
+          ThreadPoolExecutor(6) as pool):
+        return list(pool.map(lambda path: _sleeper_get(c, path), paths))
 
 
-def _directory_gsis() -> dict[str, str]:
-    """Sleeper id -> gsis id from the cached Sleeper directory ({} if it can't be loaded)."""
-    from ffproj.ingest.sleeper_players import load_directory
-    try:
-        d = load_directory()
-    except Exception as e:  # the league still loads, just without the fallback
-        log.warning("Sleeper directory unavailable (%s); skipping the id fallback", e)
-        return {}
-    d = d[d["gsis_id"].notna()]
-    return dict(zip(d["sleeper_id"], d["gsis_id"], strict=True))
+def fetch_sleeper(league_id: str, players: pd.DataFrame) -> tuple[League, list[dict]]:
+    base = f"/league/{league_id}"
+    league, rosters, users, state = _sleeper_pages(
+        [base, f"{base}/rosters", f"{base}/users", "/state/nfl"])
+    if league is None:
+        raise LeagueNotFound(f"No Sleeper league with ID {league_id}.")
+    reg_end = int((league.get("settings") or {}).get("playoff_week_start") or 15) - 1
+    nfl_week = sleeper_week(state or {}, league)
+    weeks = list(range(max(1, nfl_week), reg_end + 1))
+    # Finished playoff rounds, and the one being played (for points so far).
+    weeks += [w for w in sleeper_playoff_weeks(league) if w <= nfl_week]
+    pages = _sleeper_pages([f"{base}/matchups/{w}" for w in weeks])
+    matchups = {w: page or [] for w, page in zip(weeks, pages, strict=True)}
+    return league_from_sleeper(league, rosters or [], users or [], matchups, nfl_week, players)
 
 
 # ----------------------------------------------------------------------------- dispatch
@@ -630,7 +692,7 @@ def sleeper_user_leagues(username: str, season: int | None = None) -> dict:
     username = username.strip()
     if not _USERNAME.match(username):
         raise BadLeagueKey("That doesn't look like a Sleeper username.")
-    with httpx.Client(base_url=SLEEPER_API, timeout=15) as c:
+    with httpx.Client(base_url=SLEEPER_API, timeout=15, verify=certificates()) as c:
         user = _sleeper_get(c, f"/user/{username}")  # safe: checked against _USERNAME
         if not user:
             raise LeagueNotFound(f"No Sleeper user named {username!r}.")

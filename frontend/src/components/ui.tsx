@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import { api, ApiError, type PlayerHit } from '../api'
 import { useAsync, useDebounced } from '../hooks'
 
@@ -57,6 +58,17 @@ export function EmptyState({ icon, title, children }: { icon: ReactNode; title: 
       <h2 className="font-semibold">{title}</h2>
       {children && <div className="muted mt-1 max-w-sm text-sm">{children}</div>}
     </div>
+  )
+}
+
+/** Shown in place of weekly tools once a league has played its last game. */
+export function SeasonOver() {
+  return (
+    <EmptyState icon={<Icon.trophy />} title="The season is over">
+      Your league has played its last game. Look back at the <Link className="font-semibold underline" to="/playoffs">final bracket</Link> and
+      the <Link className="font-semibold underline" to="/playoffs/review">season review</Link>, or get ready for
+      next year in the <Link className="font-semibold underline" to="/draft">draft room</Link>.
+    </EmptyState>
   )
 }
 

@@ -28,6 +28,7 @@ from ffproj.db.upsert import upsert_df
 from ffproj.ingest import clean
 from ffproj.ingest.nflverse import load_dataset, load_players
 from ffproj.ingest.scoring import compare_to_nflverse
+from ffproj.ingest.sleeper_players import fill_sleeper_ids, load_directory
 
 log = logging.getLogger("ingest")
 
@@ -48,6 +49,21 @@ def store_depth_charts(engine: Engine, games: pd.DataFrame, seasons: list[int],
         n += upsert_df(engine, DepthChart.__table__, charts,
                        ["player_id", "season", "week", "team"])
     return n
+
+
+def with_sleeper_ids(players: pd.DataFrame, roster_weeks: pd.DataFrame) -> pd.DataFrame:
+    """Players with missing Sleeper ids filled in from Sleeper's directory, if it answers."""
+    try:
+        directory = load_directory()
+    except Exception as e:
+        log.warning("Sleeper directory unavailable (%s); some players keep no Sleeper id", e)
+        return players
+    latest = roster_weeks["season"].max()
+    recent = set(roster_weeks.loc[roster_weeks["season"] == latest, "player_id"])
+    out = fill_sleeper_ids(players, directory, recent)
+    log.info("matched %d more players to Sleeper",
+             out["sleeper_id"].notna().sum() - players["sleeper_id"].notna().sum())
+    return out
 
 
 def run(seasons: list[int], refresh: bool = False, refresh_current: bool = False) -> None:
@@ -83,6 +99,7 @@ def run(seasons: list[int], refresh: bool = False, refresh_current: bool = False
     ids = set(offense["player_id"]) | set(kickers["player_id"]) | set(roster_weeks["player_id"])
     players = pd.concat([clean.clean_players(directory, rosters_raw, ids),
                          clean.defense_players()], ignore_index=True)
+    players = with_sleeper_ids(players, roster_weeks)
     snaps, match_rate = clean.clean_snap_counts(snaps_raw, players)
 
     # Scoring audit: our standard-PPR calculation vs nflverse's column, so the audit checks

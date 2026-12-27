@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { Bracket } from '../components/Bracket'
 import { Meter, SeedHeatmap } from '../components/charts'
@@ -10,24 +11,31 @@ export default function Playoffs() {
   const bracket = !!o && o.playoff_weeks.length > 0 && o.teams.some((t) => t.champion_prob != null)
   const favorite = bracket && o ? o.teams[0] : null
   const done = !!o && o.weeks_remaining.length === 0 // the regular season is over: seeds are set
+  const champion = o?.season_over && bracket ? o.teams.find((t) => t.champion_prob === 1) : undefined
   const alive = o?.teams.filter((t) => (t.champion_prob ?? 0) > 0).length ?? 0
   const canHover = useCanHover()
   // Phones: the team column stays put while the numbers scroll sideways under it.
   const stick = 'max-sm:sticky max-sm:left-0 max-sm:border-r max-sm:border-[var(--grid)]'
   return (
     <div>
-      <PageTitle eyebrow={o?.league} title="Playoff odds"
+      <PageTitle eyebrow={o?.league} title={champion ? 'Playoff results' : 'Playoff odds'}
         sub={o ? <>
-          {o.n_sims.toLocaleString()} simulated seasons · regular season {!done
+          {!o.season_over && <>{o.n_sims.toLocaleString()} simulated seasons · </>}regular season {!done
             ? `week${o.weeks_remaining.length > 1 ? 's' : ''} ${o.weeks_remaining.join(', ')} left` : 'complete'} · top {o.playoff_teams} make
           it (tiebreak: {o.tiebreaker.replace('_', ' ')}){o.median_game && <> · plus a weekly game vs the median</>}
           {bracket && <> · playoffs weeks {o.playoff_weeks.join(', ')}{o.reseed && ' (re-seeded each round)'}</>}
-        </> : 'Simulating the rest of the season…'} />
+        </> : 'Simulating the rest of the season…'}
+        actions={<Link to="/playoffs/review" className="btn text-sm">Season review</Link>} />
       {odds.error && <ErrorBox error={odds.error} />}
       {!o && !odds.error && <Loading label="Simulating 10,000 seasons…" rows={8} />}
       {o && (
         <div className="space-y-5">
-          {favorite && favorite.champion_prob != null && (
+          {champion && (
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Highlight label="Champion" value={champion.name} sub={`${champion.wins}-${champion.losses} in the regular season`} />
+            </div>
+          )}
+          {!champion && favorite && favorite.champion_prob != null && (
             <div className="grid gap-4 sm:grid-cols-3">
               <Highlight label="Title favorite" value={favorite.name} sub={`${pct(favorite.champion_prob)} to win it all`} />
               {done ? <>
@@ -60,7 +68,7 @@ export default function Playoffs() {
                     {bracket && <th className="px-2 text-right">Reach final</th>}
                     {!done && <th className="px-2 text-right">#1 seed</th>}
                     {!done && <th className="px-2 text-right">Proj. wins</th>}
-                    <th className="pr-5 pl-2 text-right">Pts left</th>
+                    {!o.season_over && <th className="pr-5 pl-2 text-right">Pts left</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -84,7 +92,7 @@ export default function Playoffs() {
                       {bracket && <td className="muted tabular px-2 text-right">{pct(t.finals_prob ?? 0)}</td>}
                       {!done && <td className="muted tabular px-2 text-right">{pct(t.first_seed_prob)}</td>}
                       {!done && <td className="muted tabular px-2 text-right">{t.expected_wins.toFixed(1)}</td>}
-                      <td className="muted tabular pr-5 pl-2 text-right" title="Projected points over the rest of the season, playoffs included">{pts(t.ros_points_mean)}</td>
+                      {!o.season_over && <td className="muted tabular pr-5 pl-2 text-right" title="Projected points over the rest of the season, playoffs included">{pts(t.ros_points_mean)}</td>}
                     </tr>
                   ))}
                 </tbody>

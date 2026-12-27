@@ -7,6 +7,7 @@ response is cached in data/raw/sleeper_players.json and reused until it is a day
 
 import json
 import logging
+import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -50,6 +51,45 @@ def slim_directory(raw: dict) -> pd.DataFrame:
             "news_updated": p.get("news_updated"),
         })
     return pd.DataFrame(rows, columns=COLUMNS)
+
+
+def norm_name(name: str) -> str:
+    """'Amon-Ra St. Brown Jr.' -> 'amonrastbrown', for matching players by name."""
+    name = re.sub(r"\b(jr|sr|ii|iii|iv|v)\b\.?", "", name.lower())
+    return re.sub(r"[^a-z]", "", name)
+
+
+def fill_sleeper_ids(players: pd.DataFrame, directory: pd.DataFrame,
+                     recent: set[str]) -> pd.DataFrame:
+    """Give players nflverse has no Sleeper id for one from Sleeper's directory.
+
+    First by the directory's own gsis id, then by name and position. A name match has to be
+    unique on both sides, among players on an NFL roster this season (`recent`) and still
+    without an id, so an old namesake can't take a rookie's place. Without this, rookies
+    neither source links (mostly kickers) don't exist in a Sleeper league.
+    """
+    out = players.copy()
+    used = set(out["sleeper_id"].dropna())
+    spare = directory[~directory["sleeper_id"].isin(used) & directory["team"].notna()]
+    by_gsis = spare.dropna(subset=["gsis_id"]).drop_duplicates("gsis_id")
+    by_gsis = dict(zip(by_gsis["gsis_id"], by_gsis["sleeper_id"], strict=True))
+
+    def by_name(df: pd.DataFrame, id_col: str) -> dict[tuple, str]:
+        """{(name, position): id}, only for names one player has."""
+        df = df.dropna(subset=["name", "position"])
+        keys = pd.Series(list(zip(df["name"].map(norm_name), df["position"], strict=True)),
+                         index=df.index, dtype=object)
+        once = ~keys.duplicated(keep=False)
+        return dict(zip(keys[once], df.loc[once, id_col], strict=True))
+
+    missing = out[out["sleeper_id"].isna() & out["gsis_id"].isin(recent)]
+    named = by_name(spare[spare["gsis_id"].isna()], "sleeper_id")
+    found = {g: named[k] for k, g in by_name(missing, "gsis_id").items() if k in named}
+    found |= {g: s for g, s in by_gsis.items() if g in set(missing["gsis_id"])}
+    fill = out["sleeper_id"].isna()
+    out.loc[fill, "sleeper_id"] = out.loc[fill, "gsis_id"].map(found)
+    out["sleeper_id"] = out["sleeper_id"].astype(object).where(out["sleeper_id"].notna(), None)
+    return out
 
 
 def ir_eligible(injury_status: str | None, league_settings: dict) -> bool:

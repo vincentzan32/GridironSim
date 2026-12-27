@@ -7,7 +7,12 @@ import time
 import pandas as pd
 import pytest
 
-from ffproj.ingest.sleeper_players import ir_eligible, load_directory, slim_directory
+from ffproj.ingest.sleeper_players import (
+    fill_sleeper_ids,
+    ir_eligible,
+    load_directory,
+    slim_directory,
+)
 
 RAW = {
     "4881": {"full_name": "Lamar Jackson", "position": "QB", "team": "BAL",
@@ -76,3 +81,27 @@ def test_no_cache_and_failed_download_raises(tmp_path):
         raise ConnectionError("sleeper down")
     with pytest.raises(ConnectionError):
         load_directory(path=tmp_path / "missing.json", fetch=fail)
+
+
+def test_missing_sleeper_ids_are_filled_in():
+    """Rookie kickers often have no Sleeper id in nflverse, nor a gsis id at Sleeper."""
+    players = pd.DataFrame(
+        [("g1", "Trey Smack", "K", None), ("g2", "Lamar Jackson", "QB", "4881"),
+         ("g3", "Mike Hill", "WR", None), ("g4", "Mike Hill", "WR", None),
+         ("g5", "Old Timer", "RB", None), ("g6", "Other Spelling", "TE", None)],
+        columns=["gsis_id", "name", "position", "sleeper_id"])
+
+    def entry(name, pos, gsis=None, team="GB"):
+        return {"full_name": name, "position": pos, "gsis_id": gsis, "team": team}
+    d = slim_directory({
+        "13545": entry("Trey Smack Jr.", "K"), "4881": entry("Lamar Jackson", "QB"),
+        "1": entry("Mike Hill", "WR"), "2": entry("Old Timer", "RB"),
+        "3": entry("Named Differently", "TE", gsis="g6"), "4": entry("Trey Smack", "K", team=None),
+    })
+    out = fill_sleeper_ids(players, d, recent={"g1", "g2", "g3", "g4", "g6"})
+    got = dict(zip(out["gsis_id"], out["sleeper_id"], strict=True))
+    assert got["g1"] == "13545"                       # by name and position
+    assert got["g6"] == "3"                           # by the directory's gsis id
+    assert got["g2"] == "4881"                        # never replaced
+    assert got["g3"] is None and got["g4"] is None    # two players share the name
+    assert got["g5"] is None                          # not in the league this season

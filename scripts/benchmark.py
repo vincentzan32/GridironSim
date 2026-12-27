@@ -21,15 +21,15 @@ import numpy as np
 import pandas as pd
 from sqlalchemy import Engine
 
-from ffproj.config import FORMAT_LABELS, PROJECT_ROOT, REPORTS_DIR, features_path
+from ffproj.config import FORMAT_LABELS, POSITIONS, PROJECT_ROOT, REPORTS_DIR, features_path
 from ffproj.db.session import get_engine
-from ffproj.features.build import feature_columns
+from ffproj.features.build import feature_columns, special_feature_columns
 from ffproj.ingest.market import load_market, match_players
 from ffproj.ingest.sleeper_players import load_directory
 from ffproj.models import evaluate as ev
 from ffproj.models.baselines import season_avg_baseline
 from ffproj.models.blend import blend, market_wide
-from ffproj.models.train import OFFENSE_PARAMS, fit_model_set
+from ffproj.models.train import BASE_PARAMS, OFFENSE_PARAMS, fit_model_set
 
 SEASONS = (2023, 2024, 2025, 2026)
 SHOWN = SEASONS[-2:]  # seasons kept for the website
@@ -45,17 +45,36 @@ def walk_forward(job: tuple[str, int]) -> pd.DataFrame:
     the production model's settings and tree counts."""
     fmt, season = job
     df = pd.read_parquet(features_path(fmt))
-    model_dir = PROJECT_ROOT / "model_artifacts" / "current" / fmt
-    rounds = {k: lgb.Booster(model_file=str(model_dir / f"{k}.txt")).current_iteration()
-              for k in json.loads((model_dir / "meta.json").read_text())["keys"]}
     threads = max(1, (os.cpu_count() or 4) // WORKERS)
+    # Kickers and defenses have a model of their own, as in production.
+    offense, special = list(POSITIONS), ["K", "DEF"]
+    parts = [
+        replay(df, season, offense, feature_columns, fmt, blend=True,
+               params={**OFFENSE_PARAMS, "num_threads": threads}),
+        replay(df, season, special, special_feature_columns, "special",
+               params={**BASE_PARAMS, "num_threads": threads})]
+    return pd.concat([p for p in parts if not p.empty], ignore_index=True).assign(fmt=fmt)
+
+
+def replay(df: pd.DataFrame, season: int, positions: list[str], columns, model: str,
+           **fit) -> pd.DataFrame:
+    """One production model (`model_artifacts/current/<model>`) refit on the seasons before
+    `season`, and its predictions for that season."""
+    df = df[df["position"].isin(positions)].copy()
+    df["position"] = pd.Categorical(df["position"].astype(str), categories=positions)
     train, test = df[df["season"] < season], df[df["season"] == season].copy()
-    ms = fit_model_set(train, feature_columns(df), False, rounds=rounds, blend=True,
-                       params={**OFFENSE_PARAMS, "num_threads": threads})
-    ms.quantile_offsets = json.loads((model_dir / "meta.json").read_text())["quantile_offsets"]
+    model_dir = PROJECT_ROOT / "model_artifacts" / "current" / model
+    if train.empty or test.empty or not (model_dir / "meta.json").exists():
+        return pd.DataFrame()
+    meta = json.loads((model_dir / "meta.json").read_text())
+    rounds = {k: lgb.Booster(model_file=str(model_dir / f"{k}.txt")).current_iteration()
+              for k in meta["keys"]}
+    ms = fit_model_set(train, columns(df), False, rounds=rounds, **fit)
+    ms.quantile_offsets = meta["quantile_offsets"]
     test["season_avg"] = season_avg_baseline(test)
-    return pd.concat([test[[*KEY, "position", Y, "season_avg"]], ms.predict(test)],
-                     axis=1).assign(fmt=fmt)
+    test["position"] = test["position"].astype(str)
+    return pd.concat([test[[*KEY, "position", Y, "season_avg"]], ms.predict(
+        df.loc[test.index])], axis=1)
 
 
 def add_sources(pred: pd.DataFrame, market: pd.DataFrame, fmt: str) -> pd.DataFrame:

@@ -1,14 +1,19 @@
 """API tests with an in-memory fake service (no database or ESPN needed)."""
 
+from unittest.mock import MagicMock
+
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
 import tests.test_advisor as ta
+from ffproj.api import service
 from ffproj.api.main import app, get_service
 from ffproj.api.service import Service
 from ffproj.config import get_settings
 from ffproj.ingest import scoreboard
+from ffproj.ingest.league import LeagueError
+from ffproj.simulate.season import TeamWeek
 from tests.test_simulate import _league
 
 
@@ -180,6 +185,38 @@ def test_league_matchups(client, monkeypatch):
     assert player["name"] and player["team"] == "AAA" and player["opponent"] == "BBB"
     monkeypatch.setattr(scoreboard, "games_left", lambda season, week: {"AAA": 0.5})
     assert client.get("/league/matchups").json()["live"]
+
+
+def test_season_review(client, monkeypatch):
+    weeks = [TeamWeek(1, "T0", "T1", 100, ["T0-QB"], {"T0-QB": 100.0, "T0-RB": 9.0}),
+             TeamWeek(1, "T1", "T0", 90, ["T1-QB"], {"T1-QB": 90.0})]
+    calls = []
+
+    def results(league_id, done, players):
+        calls.append((league_id, done))
+        return weeks
+    past = pd.DataFrame({"player_id": ["T0-QB", "T1-QB"], "week": 1, "ours": 20.0, "low": 9.0,
+                         "high": 30.0})
+    svc = FakeService()
+    svc.league_obj.key = "sleeper:5"
+    svc.engine = MagicMock()
+    monkeypatch.setattr(service, "fetch_sleeper_results", results)
+    monkeypatch.setattr(service.pd, "read_sql", lambda *a, **k: past)
+    app.dependency_overrides[get_service] = lambda: svc
+    r = client.get("/league/review")
+    assert "s-maxage" in r.headers["cache-control"]
+    teams = r.json()["teams"]
+    assert [(t["team_id"], t["wins"], t["luck"]) for t in teams] == [("T0", 1, 0), ("T1", 0, 0)]
+    assert teams[0]["best"] == 109 and teams[0]["weeks"][0]["win_prob"] == 0.5
+    client.get("/league/review")
+    last = svc.league_obj.current_week - 1
+    assert calls == [("5", list(range(1, last + 1)))]  # fetched once, finished weeks only
+
+    def down(*a):
+        raise LeagueError("Sleeper didn't answer")
+    svc._reviews.clear()
+    monkeypatch.setattr(service, "fetch_sleeper_results", down)
+    assert client.get("/league/review").status_code == 502
 
 
 def test_league_owners_maps_every_rostered_player(advisor_client):

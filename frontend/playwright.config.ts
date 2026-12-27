@@ -27,6 +27,7 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 20_000 },
   fullyParallel: false,
+  workers: 1, // one API simulates for every test: two at once make each other time out
   reporter: [['list']],
   use: {
     channel: process.env.E2E_CHANNEL ?? 'msedge',

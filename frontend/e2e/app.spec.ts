@@ -63,7 +63,7 @@ test('week selector switches the projected week', async ({ page }) => {
 test('player search is forgiving and opens the player page', async ({ page }) => {
   await page.goto('/player/00-0036900')
   await expect(page.getByRole('heading', { name: "Ja'Marr Chase" })).toBeVisible()
-  await page.getByRole('combobox').fill('amonra')  // no hyphen, no space
+  await page.getByRole('combobox', { name: /search/i }).fill('amonra')  // no hyphen, no space
   await page.getByRole('option', { name: /Amon-Ra St\. Brown/ }).click()
   await expect(page.getByRole('heading', { name: 'Amon-Ra St. Brown' })).toBeVisible()
   await expect(page.getByText('Rest of season')).toBeVisible()
@@ -124,6 +124,20 @@ test('matchups show both lineups and win chances that add up', async ({ page }) 
   // The nine page links fit at the smallest width that shows them.
   await page.setViewportSize({ width: 1024, height: 768 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1024)
+})
+
+test('season review: luck adds up to zero, and any team can be opened', async ({ page }) => {
+  await page.goto('/playoffs')
+  await page.getByRole('link', { name: 'Season review' }).click()
+  const all = page.getByRole('region', { name: 'Every team' })
+  await expect(all.locator('tbody tr')).toHaveCount(8, { timeout: 45_000 })
+  const luck = await all.locator('tbody tr td:nth-child(4)').allTextContents()
+  expect(Math.abs(luck.reduce((s, t) => s + Number(t.replace('−', '-')), 0))).toBeLessThan(0.5)
+  const review = page.getByRole('region', { name: 'Team review' })
+  const last = await all.locator('tbody tr').last().locator('td').first().textContent()
+  await review.getByLabel('Team').selectOption({ label: last! })
+  await expect(review.getByRole('heading', { name: last! })).toBeVisible()
+  expect(await review.locator('tbody tr').count()).toBeGreaterThan(0)
 })
 
 test('playoff odds table covers every team and the probabilities add up', async ({ page }) => {

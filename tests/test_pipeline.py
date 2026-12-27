@@ -260,6 +260,14 @@ def test_benchmark_compares_on_equal_terms(trained, capsys):
     shown = pd.read_parquet(trained.root / "model_artifacts" / "backtest.parquet")
     assert set(shown["scoring"]) == {"ppr", "half"} and set(shown["season"]) == {2025, 2026}
     assert (shown["q10"] <= shown["q90"]).all()
+    # Kickers and defenses are replayed by their own model. (The offense model once did it, and
+    # put them points too low.) No site projects them here, so the replay is that model as is.
+    pw = table(trained, "player_weeks")
+    special = pw[pw["position"].isin(["K", "DEF"])]
+    ours = shown[shown["scoring"] == "ppr"].merge(special, on=["player_id", "season", "week"])
+    assert set(ours["position"]) == {"K", "DEF"}
+    by_position = ours.groupby("position")[["mean", "fantasy_points_ppr"]].mean()
+    assert (by_position["mean"] - by_position["fantasy_points_ppr"]).abs().max() < 1.5
 
 
 def test_correlation_report_scores_the_simulated_ranges(trained, capsys, monkeypatch):

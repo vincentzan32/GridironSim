@@ -3,7 +3,8 @@ from types import SimpleNamespace as NS
 import pandas as pd
 import pytest
 
-from ffproj.ingest.league import _norm_name, league_from_espn
+from ffproj.ingest.league import league_from_espn
+from ffproj.ingest.sleeper_players import norm_name
 
 PLAYERS = pd.DataFrame({
     "gsis_id": ["g-qb", "g-wr", "g-rb", "g-k", "DET"],
@@ -60,9 +61,9 @@ def test_h2h_tiebreak_detected():
 
 
 def test_name_normalization():
-    assert _norm_name("Amon-Ra St. Brown") == _norm_name("Amon-Ra St Brown")
-    assert _norm_name("Kenneth Walker III") == _norm_name("Kenneth Walker")
-    assert _norm_name("Marvin Harrison Jr.") == "marvinharrison"
+    assert norm_name("Amon-Ra St. Brown") == norm_name("Amon-Ra St Brown")
+    assert norm_name("Kenneth Walker III") == norm_name("Kenneth Walker")
+    assert norm_name("Marvin Harrison Jr.") == "marvinharrison"
 
 
 def test_demo_league_is_valid_and_deterministic():
@@ -209,23 +210,21 @@ def test_demo_league_without_kickers_still_terminates():
     assert all(len(t.player_ids) == 14 for t in league.teams)
 
 
-def test_sleeper_starters_and_directory_fallback():
-    """Starters keep slot order ("0" = empty); unknown Sleeper ids fall back to the
-    directory's gsis id when that player is in our table."""
+def test_sleeper_starters_keep_slot_order():
+    """A "0" is an empty slot; a Sleeper id we don't know is reported."""
     from ffproj.ingest.league import league_from_sleeper
 
-    players = PLAYERS.assign(sleeper_id=["4984", None, "9509", "17", "DET"])
+    players = PLAYERS.assign(sleeper_id=["4984", "7547", "9509", "17", "DET"])
     league = {"name": "L", "season": "2026", "settings": {"playoff_week_start": 15},
               "roster_positions": ["QB", "WR", "FLEX", "DEF", "BN"]}
     rosters = [{"roster_id": 1, "owner_id": "u1", "players": ["4984", "7547", "DET", "555"],
                 "starters": ["4984", "7547", "0", "DET"], "settings": {}}]
     users = [{"user_id": "u1", "display_name": "vince"}]
-    lg, unmatched = league_from_sleeper(league, rosters, users, {}, 14, players,
-                                        directory_gsis={"7547": "g-wr", "555": "not-ours"})
+    lg, unmatched = league_from_sleeper(league, rosters, users, {}, 14, players)
     t = lg.team("1")
-    assert t.player_ids == ["g-qb", "g-wr", "DET"]          # 7547 matched via the directory
+    assert t.player_ids == ["g-qb", "g-wr", "DET"]
     assert t.starters == ["g-qb", "g-wr", None, "DET"]       # empty FLEX slot
-    assert unmatched == [{"team": "vince", "sleeper_id": "555"}]  # gsis not in our table
+    assert unmatched == [{"team": "vince", "sleeper_id": "555"}]
     assert lg.starter_slots == ["QB", "WR", "FLEX", "DEF"]
     assert lg.trade_deadline is None and lg.trades_open
 
@@ -301,3 +300,42 @@ def test_espn_rounds_without_a_period_map():
     espn.settings.matchup_periods = {}
     league, _ = league_from_espn(espn, PLAYERS, 2026)
     assert league.bracket_rounds == [[15], [16], [17]]
+
+
+def test_espn_results_cover_finished_regular_season_weeks():
+    espn = _espn()
+    a, b = espn.teams
+    a.scores, b.scores = [100.0, 60.0, 0.0], [90.0, 0.0, 0.0]
+    got = league_from_espn(espn, PLAYERS, 2026)[0].results  # week 2 is being played
+    assert [(w.week, w.team_id, w.opponent, w.points) for w in got] == [
+        (1, "1", "2", 100.0), (1, "2", "1", 90.0)]
+    a.schedule[0] = a  # ESPN lists a team as its own opponent in a bye week
+    assert league_from_espn(espn, PLAYERS, 2026)[0].results[0].opponent is None
+
+
+@pytest.mark.parametrize("state,week", [
+    ({"season": "2026", "week": 16, "season_type": "regular"}, 16),
+    ({"season": "2026", "week": 18, "season_type": "regular"}, 18),  # the final was week 17
+    ({"season": "2026", "week": 1, "season_type": "post"}, 18),  # NFL playoffs count from 1
+    ({"season": "2027", "week": 0, "season_type": "off"}, 18),
+    ({"season": "2027", "week": 3, "season_type": "regular"}, 18),  # last year's league
+    ({"season": "2026", "week": 2, "season_type": "pre"}, 1),
+    ({"season": "2025", "week": 9, "season_type": "regular"}, 1),  # made for next season
+])
+def test_the_week_a_sleeper_league_is_in(state, week):
+    from ffproj.ingest.league import sleeper_week
+    lg = {"season": "2026", "settings": {"playoff_week_start": 15, "playoff_teams": 6}}
+    assert sleeper_week(state, lg) == week
+
+
+def test_an_espn_league_can_finish():
+    espn = _espn()
+    espn.settings.playoff_team_count, espn.settings.team_count = 2, 2
+    espn.teams[0].scores, espn.teams[1].scores = [100, 90, 80], [90, 95, 120]
+    espn.current_week = 3  # espn_api stops at the league's last week...
+    playing = league_from_espn(espn, PLAYERS, 2026)[0]
+    assert not playing.over and playing.actual_scores == {}
+    espn.scoringPeriodId = 4  # ...ESPN itself doesn't
+    done = league_from_espn(espn, PLAYERS, 2026)[0]
+    assert done.over and not done.trades_open
+    assert done.actual_scores == {("1", 3): 80.0, ("2", 3): 120.0}
