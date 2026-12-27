@@ -35,6 +35,44 @@ better; higher rank correlation is better.
 
 The 80% ranges contain the result 79.7% of the time.
 
+## The clean test: 2020-2022
+Features, settings and the blend were chosen while looking at 2023-2026. Nobody
+looked at these three seasons until all of that was fixed, so this is the fairest comparison
+here. (2020's model had only two seasons to learn from. The one exception is the wind
+correction, whose size comes from 2018-22; without it the blend's RMSE is
+7.570 instead of 7.562.)
+
+|   season | source                               |   MAE |   RMSE |   Rank corr. |   player-games |
+|---------:|:-------------------------------------|------:|-------:|-------------:|---------------:|
+|     2020 | Our model alone                      | 6.13  |  7.838 |        0.342 |           1939 |
+|     2020 | Sleeper                              | 6.098 |  7.716 |        0.382 |           1939 |
+|     2020 | ESPN                                 | 6.01  |  7.679 |        0.381 |           1939 |
+|     2020 | **Ours (blend, what the app shows)** | 5.992 |  7.656 |        0.39  |           1939 |
+|     2021 | Our model alone                      | 6.055 |  7.631 |        0.385 |           2040 |
+|     2021 | Sleeper                              | 6.246 |  7.805 |        0.4   |           2040 |
+|     2021 | ESPN                                 | 6.07  |  7.675 |        0.396 |           2040 |
+|     2021 | **Ours (blend, what the app shows)** | 6.022 |  7.588 |        0.424 |           2040 |
+|     2022 | Our model alone                      | 5.902 |  7.527 |        0.395 |           2067 |
+|     2022 | Sleeper                              | 5.9   |  7.5   |        0.414 |           2067 |
+|     2022 | ESPN                                 | 5.928 |  7.542 |        0.397 |           2067 |
+|     2022 | **Ours (blend, what the app shows)** | 5.847 |  7.448 |        0.417 |           2067 |
+
+- vs Sleeper, RMSE: **-0.111** (95% interval -0.148 to -0.078): better
+- vs Sleeper, MAE: **-0.128** (95% interval -0.164 to -0.094): better
+- vs ESPN, RMSE: **-0.069** (95% interval -0.102 to -0.036): better
+- vs ESPN, MAE: **-0.049** (95% interval -0.077 to -0.022): better
+
+| season   | **Ours (blend)**   | Sleeper   | ESPN   |   close calls |
+|:---------|:-------------------|:----------|:-------|--------------:|
+| 2020     | 55.8%              | 54.8%     | 55.4%  |         15440 |
+| 2021     | 56.3%              | 54.3%     | 54.8%  |         15217 |
+| 2022     | 55.9%              | 55.8%     | 54.3%  |         15807 |
+| All      | 56.0%              | 55.0%     | 54.8%  |         46464 |
+
+Two more corrections looked good on 2023-2026 and were tried here: more points for
+teams with a high Vegas total, and fewer against a defense coming off its bye. Neither lowered
+the error, so neither is used.
+
 ## Start/sit: picking the right player
 Every pair of startable players at the same position in the same week whose projections are
 within 3 points of each other: how often did the one projected higher score more?
@@ -48,20 +86,20 @@ within 3 points of each other: how often did the one projected higher score more
 | 2026     | 56.3%              | 55.2%     | 54.6%  |         11935 |
 | All      | 56.0%              | 55.0%     | 55.0%  |         60013 |
 
-**Do our percentages come true?** The same kind of pairs, close or not, 2023-2026.
+**Do our percentages come true?** The same kind of pairs, close or not, 2020-2026.
 Pairs share players, so these are far fewer independent tests than the last column suggests.
 
 | we said   | it happened   |   pairs |
 |:----------|:--------------|--------:|
-| 52.5%     | 52.7%         |   27220 |
-| 57.4%     | 57.4%         |   25645 |
-| 62.4%     | 62.0%         |   22890 |
-| 67.4%     | 67.2%         |   19016 |
-| 72.4%     | 72.1%         |   14836 |
-| 77.4%     | 77.4%         |   10802 |
-| 82.3%     | 83.3%         |    7565 |
-| 87.2%     | 87.1%         |    4472 |
-| 92.8%     | 93.7%         |    2273 |
+| 52.5%     | 53.4%         |   48122 |
+| 57.4%     | 57.3%         |   45477 |
+| 62.4%     | 62.2%         |   40623 |
+| 67.4%     | 67.8%         |   33600 |
+| 72.4%     | 72.4%         |   26535 |
+| 77.4%     | 77.3%         |   18760 |
+| 82.3%     | 82.3%         |   13168 |
+| 87.2%     | 86.9%         |    7583 |
+| 92.7%     | 92.4%         |    3695 |
 
 ## By position (2025-2026)
 | position   | model                                |    n |   mae |   rmse |   spearman |
@@ -114,6 +152,6 @@ before kickoff).
   typical error for a startable player much below 6 points.
 - The sites' archived numbers are taken to be what they showed before kickoff. They can't be
   checked, and any late edits would favor them (and, through them, the blend).
-- The method and features were chosen while looking at these same seasons.
-  Equal weights leave little to overfit, but no season here is completely untouched.
+- The method and features were chosen while looking at 2023-2026. Only the clean
+  test above is free of that.
 - Tree counts and range calibration come from the production model, tuned on 2024.

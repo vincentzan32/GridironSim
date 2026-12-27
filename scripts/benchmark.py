@@ -9,7 +9,7 @@ frontend/src/calibration.json (whether our start/sit percentages come true, for 
 page).
 
 Usage (needs an ingested database and scripts/build_features.py):
-    python scripts/benchmark.py            # ~2 min: fits run in parallel
+    python scripts/benchmark.py            # ~3 min: fits run in parallel
 """
 
 import argparse
@@ -38,6 +38,9 @@ from ffproj.models.wind import apply_wind
 
 SEASONS = (2023, 2024, 2025, 2026)
 SHOWN = SEASONS[-2:]  # seasons kept for the website
+# Seasons nobody looked at while building the model or the blend. Tested once, afterwards.
+# Don't tune on them, or there is no clean test left.
+UNTOUCHED = (2020, 2021, 2022)
 KEY = ["player_id", "season", "week"]
 Y = "fantasy_points"
 SOURCES = {"Our model alone": "own", "Sleeper": "sleeper", "ESPN": "espn",
@@ -148,26 +151,34 @@ def start_sit_table(top: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def report(d: pd.DataFrame, cal: pd.DataFrame) -> str:
-    top = startable(d)
+def error_table(top: pd.DataFrame) -> pd.DataFrame:
     rows = []
     for season, g in top.groupby("season"):
         for name, col in SOURCES.items():
             rows.append({"season": season, "source": name, "MAE": ev.mae(g[Y], g[col]),
                          "RMSE": ev.rmse(g[Y], g[col]), "Rank corr.": ev.weekly_spearman(g, col),
                          "player-games": len(g)})
-    table = pd.DataFrame(rows).round({"MAE": 3, "RMSE": 3, "Rank corr.": 3})
-    recent = top[top["season"].isin(SHOWN)]
-    by_pos = ev.metrics_table(recent, SOURCES)[["position", "model", "n", "mae", "rmse",
-                                                "spearman"]].round(3)
+    return pd.DataFrame(rows).round({"MAE": 3, "RMSE": 3, "Rank corr.": 3})
+
+
+def verdicts(top: pd.DataFrame) -> str:
+    """Is the blend's lead over each site bigger than chance?"""
     lines = []
     for name, col in (("Sleeper", "sleeper"), ("ESPN", "espn")):
-        b = bootstrap(recent, "mean", col)
+        b = bootstrap(top, "mean", col)
         for metric in ("rmse", "mae"):
             m, lo, hi = b[metric]
             verdict = "better" if hi < 0 else "worse" if lo > 0 else "within noise"
             lines.append(f"- vs {name}, {metric.upper()}: **{m:+.3f}** "
                          f"(95% interval {lo:+.3f} to {hi:+.3f}): {verdict}")
+    return "\n".join(lines)
+
+
+def report(d: pd.DataFrame, cal: pd.DataFrame, untouched: pd.DataFrame) -> str:
+    top, clean = startable(d), startable(untouched)
+    recent = top[top["season"].isin(SHOWN)]
+    by_pos = ev.metrics_table(recent, SOURCES)[["position", "model", "n", "mae", "rmse",
+                                                "spearman"]].round(3)
     wind = []
     for season, g in [*top.groupby("season"), ("All", top)]:
         windy = g[g["mean"] != g["no_wind"]]
@@ -190,12 +201,29 @@ startable players: the top 16 QB, 36 RB, 48 WR and 16 TE each week by season ave
 sites' projected stat lines are scored with this league's rules. Lower MAE and RMSE are
 better; higher rank correlation is better.
 
-{table.to_markdown(index=False)}
+{error_table(top).to_markdown(index=False)}
 
 ## Is the difference real? ({SHOWN[0]}-{SHOWN[1]}, blend minus site; negative = we're better)
-{chr(10).join(lines)}
+{verdicts(recent)}
 
 The 80% ranges contain the result {cov:.1%} of the time.
+
+## The clean test: {UNTOUCHED[0]}-{UNTOUCHED[-1]}
+Features, settings and the blend were chosen while looking at {SEASONS[0]}-{SEASONS[-1]}. Nobody
+looked at these three seasons until all of that was fixed, so this is the fairest comparison
+here. ({UNTOUCHED[0]}'s model had only two seasons to learn from. The one exception is the wind
+correction, whose size comes from 2018-22; without it the blend's RMSE is
+{ev.rmse(clean[Y], clean["no_wind"]):.3f} instead of {ev.rmse(clean[Y], clean["mean"]):.3f}.)
+
+{error_table(clean).to_markdown(index=False)}
+
+{verdicts(clean)}
+
+{start_sit_table(clean).to_markdown(index=False)}
+
+Two more corrections looked good on {SEASONS[0]}-{SEASONS[-1]} and were tried here: more points for
+teams with a high Vegas total, and fewer against a defense coming off its bye. Neither lowered
+the error, so neither is used.
 
 ## Start/sit: picking the right player
 Every pair of startable players at the same position in the same week whose projections are
@@ -204,7 +232,8 @@ within {CLOSE:.0f} points of each other: how often did the one projected higher 
 
 {start_sit_table(top).to_markdown(index=False)}
 
-**Do our percentages come true?** The same kind of pairs, close or not, {SEASONS[0]}-{SEASONS[-1]}.
+**Do our percentages come true?** The same kind of pairs, close or not,
+{UNTOUCHED[0]}-{SEASONS[-1]}.
 Pairs share players, so these are far fewer independent tests than the last column suggests.
 
 {cal_text.to_markdown(index=False)}
@@ -233,8 +262,8 @@ before kickoff).
   typical error for a startable player much below 6 points.
 - The sites' archived numbers are taken to be what they showed before kickoff. They can't be
   checked, and any late edits would favor them (and, through them, the blend).
-- The method and features were chosen while looking at these same seasons.
-  Equal weights leave little to overfit, but no season here is completely untouched.
+- The method and features were chosen while looking at {SEASONS[0]}-{SEASONS[-1]}. Only the clean
+  test above is free of that.
 - Tree counts and range calibration come from the production model, tuned on 2024.
 """
 
@@ -242,13 +271,16 @@ before kickoff).
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seasons", type=int, nargs="+", default=list(SEASONS))
+    parser.add_argument("--untouched", type=int, nargs="+", default=list(UNTOUCHED))
     args = parser.parse_args()
     d = blended(get_engine(), args.seasons, others=True)
+    clean = blended(get_engine(), args.untouched)
     REPORTS_DIR.mkdir(exist_ok=True)
     ppr = d[d["fmt"] == "ppr"]
-    cal = calibration(startable(ppr), points=Y)
-    (REPORTS_DIR / "benchmark.md").write_text(report(ppr, cal), encoding="utf-8")
-    seasons = sorted(int(s) for s in ppr["season"].unique())
+    every = pd.concat([clean, ppr], ignore_index=True)
+    cal = calibration(startable(every), points=Y)
+    (REPORTS_DIR / "benchmark.md").write_text(report(ppr, cal, clean), encoding="utf-8")
+    seasons = sorted(int(s) for s in every["season"].unique())
     (PROJECT_ROOT / "frontend" / "src" / "calibration.json").write_text(json.dumps(
         {"seasons": seasons, "bands": cal.round(4).to_dict(orient="records")}, indent=1) + "\n",
         encoding="utf-8")

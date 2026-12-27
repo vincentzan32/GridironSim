@@ -4,7 +4,6 @@ ingest -> features -> train -> predict -> refresh -> benchmark, each through its
 import json
 import runpy
 import sys
-from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from functools import partial
 from pathlib import Path
@@ -252,6 +251,22 @@ def _market(world, season, weeks, refresh=False):
     return pd.concat(frames)[COLUMNS]
 
 
+class InTurn:
+    """Stands in for the benchmark's process pool, so patches apply to its jobs. Not a thread
+    pool: LightGBM now and then crashes Python when two threads build datasets at once."""
+
+    def __init__(self, workers):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    map = staticmethod(map)
+
+
 def _gale(games, season):
     """Every game of the season was forecast to be windy."""
     return pd.Series(14.0, index=games.loc[games["season"] == season, "game_id"])
@@ -259,17 +274,18 @@ def _gale(games, season):
 
 def test_benchmark_compares_on_equal_terms(trained, capsys):
     (trained.root / "frontend" / "src").mkdir(parents=True)
-    run_script(trained, "benchmark", "--seasons", 2025, 2026,
-               ProcessPoolExecutor=ThreadPoolExecutor, load_directory=lambda: None,
+    run_script(trained, "benchmark", "--seasons", 2025, 2026, "--untouched", 2023, 2024,
+               ProcessPoolExecutor=InTurn, load_directory=lambda: None,
                load_market=lambda s, w: _market(trained, s, w), past_wind=_gale,
                FORMAT_LABELS={"ppr": "full PPR", "half": "half PPR"},
                os=SimpleNamespace(cpu_count=lambda: 4))  # one thread per fit
     text = (trained.root / "reports" / "benchmark.md").read_text(encoding="utf-8")
     assert "vs Sleeper, RMSE" in text and "Our model alone" in text
-    assert "RMSE after" in text  # the wind table
+    assert "RMSE after" in text and "The clean test" in text
     assert "close calls" in text and "it happened" in text
     cal = json.loads((trained.root / "frontend/src/calibration.json").read_text())
-    assert cal["seasons"] == [2025, 2026] and all(0 <= b["did"] <= 1 for b in cal["bands"])
+    assert cal["seasons"] == [2023, 2024, 2025, 2026]
+    assert all(0 <= b["did"] <= 1 for b in cal["bands"])
     shown = pd.read_parquet(trained.root / "model_artifacts" / "backtest.parquet")
     assert set(shown["scoring"]) == {"ppr", "half"} and set(shown["season"]) == {2025, 2026}
     assert (shown["q10"] <= shown["q90"]).all()
@@ -287,7 +303,7 @@ def test_correlation_report_scores_the_simulated_ranges(trained, capsys, monkeyp
     # The script imports benchmark.py for its projections: point that at the made-up league.
     monkeypatch.syspath_prepend(str(SCRIPTS))
     import benchmark
-    monkeypatch.setattr(benchmark, "ProcessPoolExecutor", ThreadPoolExecutor)
+    monkeypatch.setattr(benchmark, "ProcessPoolExecutor", InTurn)
     monkeypatch.setattr(benchmark, "load_directory", lambda: None)
     monkeypatch.setattr(benchmark, "load_market", lambda s, w: _market(trained, s, w))
     monkeypatch.setattr(benchmark, "PROJECT_ROOT", trained.root)
