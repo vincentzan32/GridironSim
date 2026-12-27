@@ -1,0 +1,23 @@
+<!doctype html>
+<!-- Drawn into public/preview.png by screenshots.mjs. Sample numbers, no real players. -->
+<html><head><meta charset="utf-8"><style>
+  @font-face { font-family: Inter; src: url(../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2); font-weight: 100 900; }
+  body { margin: 0; width: 1200px; height: 630px; box-sizing: border-box; padding: 76px 80px; background: #0B1015; color: #F2F5F7; font-family: Inter; }
+  .top { display: flex; align-items: center; gap: 20px; font-size: 36px; font-weight: 700; }
+  h1 { font-size: 66px; line-height: 1.1; letter-spacing: -0.03em; margin: 44px 0 44px; }
+  .row { display: grid; grid-template-columns: 80px 1fr 90px; gap: 28px; align-items: center; height: 58px; font-size: 26px; font-weight: 700; }
+  .pos { border-radius: 9px; padding: 6px 0; text-align: center; font-size: 22px; background: color-mix(in srgb, var(--c) 16%, #141B22); color: var(--c); }
+  .bar { position: relative; height: 26px; } .bar i { position: absolute; top: 50%; translate: 0 -50%; border-radius: 6px; }
+  .n { text-align: right; }
+</style></head><body>
+  <div class="top"><img src="../public/favicon.svg" width="60" height="60" alt="">GridironSim</div>
+  <h1>Fantasy projections, with<br>the odds to back them up</h1>
+  <div id="rows"></div>
+  <script>
+    const mix = (c, p) => `color-mix(in srgb, ${c} ${p}%, #0B1015)`, U = '#FB7185', O = '#38BDF8'
+    for (const [pos, c, lo, a, m, b, hi, n] of [['RB', '#34D399', 26, 40, 58, 72, 93, '26.0'], ['QB', '#F472B6', 22, 37, 50, 62, 82, '23.4'], ['WR', '#60A5FA', 12, 28, 44, 58, 80, '20.4']]) {
+      const seg = (l, r, h, col) => `<i style="left:${l}%;width:${r - l}%;height:${h}px;background:${col}"></i>`
+      rows.innerHTML += `<div class="row"><span class="pos" style="--c:${c}">${pos}</span><span class="bar">${seg(lo, m, 12, mix(U, 34))}${seg(m, hi, 12, mix(O, 34))}${seg(a, m, 22, mix(U, 78))}${seg(m, b, 22, mix(O, 78))}<i style="left:calc(${m}% - 14px);width:20px;height:20px;border-radius:50%;background:#F2F5F7;border:4px solid #0B1015"></i></span><span class="n">${n}</span></div>`
+    }
+  </script>
+</body></html>

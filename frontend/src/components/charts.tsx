@@ -3,7 +3,11 @@
 
 import type { GamePoints, Quantiles } from '../api'
 import { pct, pts, useWidth, versus } from '../hooks'
+import { ARROW, callTone, certainty, changeTone, fill, type Tone } from '../tones'
 import { TipRow, useTipHandlers } from './Tooltip'
+
+/** Show every nth week label, so they never run into each other. */
+const labelStep = (band: number) => Math.max(1, Math.ceil(32 / Math.max(1, band)))
 
 /** Clean tick values covering [min, max]. */
 export function niceTicks(min: number, max: number, count = 5): number[] {
@@ -23,15 +27,17 @@ interface RangeProps {
   mean: number
   domain: [number, number]
   width?: number
-  color?: string
   label?: string
 }
 
-/** q10-q90 thin band, q25-q75 thicker band, mean as a ringed dot. Shared domain across rows. */
-export function RangeBar({ q, mean, domain, width = 260, color, label }: RangeProps) {
+const INSET = 9 // room at both ends for the axis labels
+
+/** Under the projection on the left (bust), over it on the right (boom). The band is the
+ *  middle 80% of outcomes, the stronger part the middle 50%, the dot the mean. */
+export function RangeBar({ q, mean, domain, width = 260, label }: RangeProps) {
   const h = 22
   const x = (v: number) => ((Math.max(domain[0], Math.min(domain[1], v)) - domain[0]) /
-    (domain[1] - domain[0])) * (width - 12) + 6
+    (domain[1] - domain[0])) * (width - 2 * INSET) + INSET
   const tip = useTipHandlers(
     <div>
       {label && <div className="mb-1 font-semibold">{label}</div>}
@@ -41,27 +47,30 @@ export function RangeBar({ q, mean, domain, width = 260, color, label }: RangePr
       <TipRow label="80% range" value={`${pts(q['0.10'])} – ${pts(q['0.90'])}`} />
     </div>,
   )
-  const outer = color ? color : 'var(--range-outer)'
-  const inner = color ? color : 'var(--range-inner)'
+  const band = (from: number, to: number, thick: number, confidence: number) => {
+    const mid = Math.max(from, Math.min(to, mean))
+    return ([['under', from, mid], ['over', mid, to]] as [Tone, number, number][]).map(([tone, a, b]) => b > a && (
+      <rect key={`${tone}${thick}`} x={x(a)} y={(h - thick) / 2} width={Math.max(2, x(b) - x(a))} height={thick} rx={thick / 2 - 1}
+        fill={fill(tone, confidence)} />
+    ))
+  }
   return (
-    <svg width={width} height={h} role="img" aria-label={`${label ?? 'projection'}: mean ${pts(mean)}, 80% range ${pts(q['0.10'])} to ${pts(q['0.90'])}`} {...tip} className="cursor-default outline-none">
+    <svg width={width} height={h} role="img" aria-label={`${label ?? 'projection'}: mean ${pts(mean)}, 80% range ${pts(q['0.10'])} to ${pts(q['0.90'])}`} {...tip} className="block cursor-default">
       <rect x={0} y={0} width={width} height={h} fill="transparent" />
-      <rect x={x(q['0.10'])} y={h / 2 - 3} width={Math.max(2, x(q['0.90']) - x(q['0.10']))} height={6} rx={3}
-        fill={outer} opacity={color ? 0.3 : 1} />
-      <rect x={x(q['0.25'])} y={h / 2 - 5} width={Math.max(2, x(q['0.75']) - x(q['0.25']))} height={10} rx={4}
-        fill={inner} opacity={color ? 0.65 : 1} />
-      <circle cx={x(mean)} cy={h / 2} r={5} fill={color ?? 'var(--series-1)'} stroke="var(--surface-1)" strokeWidth={2} />
+      {band(q['0.10'], q['0.90'], 6, 0)}
+      {band(q['0.25'], q['0.75'], 10, 0.6)}
+      <circle cx={x(mean)} cy={h / 2} r={5} fill="var(--text)" stroke="var(--surface)" strokeWidth={2} />
     </svg>
   )
 }
 
 /** Axis drawn once above a column of RangeBars. */
 export function RangeAxis({ domain, width = 260 }: { domain: [number, number]; width?: number }) {
-  const x = (v: number) => ((v - domain[0]) / (domain[1] - domain[0])) * (width - 12) + 6
+  const x = (v: number) => ((v - domain[0]) / (domain[1] - domain[0])) * (width - 2 * INSET) + INSET
   return (
-    <svg width={width} height={16} aria-hidden>
+    <svg width={width} height={16} aria-hidden className="block">
       {niceTicks(domain[0], domain[1], 5).map((t) => (
-        <text key={t} x={x(t)} y={12} textAnchor="middle" fontSize={10} fill="var(--text-secondary)" className="tabular">
+        <text key={t} x={x(t)} y={12} textAnchor="middle" fontSize={12} fill="var(--muted)" className="tabular">
           {t}
         </text>
       ))}
@@ -69,22 +78,23 @@ export function RangeAxis({ domain, width = 260 }: { domain: [number, number]; w
   )
 }
 
-/** Key for the range encoding (one series, so a key rather than a legend). */
+/** Key for the range bars. */
 export function RangeKey() {
+  const swatch = (thick: number, confidence: number) => (
+    <svg width={28} height={10} aria-hidden>
+      <rect x={0} y={(10 - thick) / 2} width={14} height={thick} rx={2} fill={fill('under', confidence)} />
+      <rect x={14} y={(10 - thick) / 2} width={14} height={thick} rx={2} fill={fill('over', confidence)} />
+    </svg>
+  )
   return (
-    <div className="muted flex flex-wrap items-center gap-4 text-xs">
+    <div className="muted flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
       <span className="flex items-center gap-1.5">
-        <svg width={10} height={10}><circle cx={5} cy={5} r={4} fill="var(--series-1)" /></svg>
+        <svg width={10} height={10} aria-hidden><circle cx={5} cy={5} r={4} fill="var(--text)" /></svg>
         projection (mean)
       </span>
-      <span className="flex items-center gap-1.5">
-        <svg width={22} height={10}><rect y={0} width={22} height={10} rx={4} fill="var(--range-inner)" /></svg>
-        50% of outcomes
-      </span>
-      <span className="flex items-center gap-1.5">
-        <svg width={22} height={10}><rect y={2} width={22} height={6} rx={3} fill="var(--range-outer)" /></svg>
-        80% of outcomes
-      </span>
+      <span className="flex items-center gap-1.5">{swatch(10, 0.6)} 50% of outcomes</span>
+      <span className="flex items-center gap-1.5">{swatch(6, 0)} 80% of outcomes</span>
+      <span>▼ under / ▲ over the projection</span>
     </div>
   )
 }
@@ -92,7 +102,7 @@ export function RangeKey() {
 // ---------------------------------------------------------------- recent games (columns)
 
 export function GamesChart({ games, width = 420, height = 180 }: { games: GamePoints[]; width?: number; height?: number }) {
-  const pad = { l: 30, r: 8, t: 18, b: 26 }
+  const pad = { l: 30, r: 8, t: 20, b: 26 }
   const max = Math.max(10, ...games.map((g) => g.points))
   const min = Math.min(0, ...games.map((g) => g.points))
   const ticks = niceTicks(min, max, 4)
@@ -105,8 +115,8 @@ export function GamesChart({ games, width = 420, height = 180 }: { games: GamePo
     <svg width={width} height={height} role="img" aria-label="Fantasy points in recent games">
       {ticks.map((t) => (
         <g key={t}>
-          <line x1={pad.l} x2={width - pad.r} y1={y(t)} y2={y(t)} stroke="var(--grid)" strokeWidth={1} />
-          <text x={pad.l - 6} y={y(t) + 3} textAnchor="end" fontSize={10} fill="var(--text-secondary)" className="tabular">{t}</text>
+          <line x1={pad.l} x2={width - pad.r} y1={y(t)} y2={y(t)} stroke="var(--border)" strokeWidth={1} />
+          <text x={pad.l - 6} y={y(t) + 3} textAnchor="end" fontSize={12} fill="var(--muted)" className="tabular">{t}</text>
         </g>
       ))}
       {games.map((g, i) => (
@@ -114,11 +124,11 @@ export function GamesChart({ games, width = 420, height = 180 }: { games: GamePo
           showLabel={i === last} />
       ))}
       {games.map((g, i) => (
-        <text key={`l${i}`} x={pad.l + band * i + band / 2} y={height - 8} textAnchor="middle" fontSize={10} fill="var(--text-secondary)">
+        (i % labelStep(band) === last % labelStep(band)) && <text key={`l${i}`} x={pad.l + band * i + band / 2} y={height - 8} textAnchor="middle" fontSize={12} fill="var(--muted)">
           {`W${g.week}`}
         </text>
       ))}
-      <line x1={pad.l} x2={width - pad.r} y1={y(0)} y2={y(0)} stroke="var(--axis)" strokeWidth={1} />
+      <line x1={pad.l} x2={width - pad.r} y1={y(0)} y2={y(0)} stroke="var(--border)" strokeWidth={1} />
     </svg>
   )
 }
@@ -137,11 +147,11 @@ function Column({ g, cx, w, y, base, showLabel }: { g: GamePoints; cx: number; w
     ? `M${cx - w / 2},${base} V${top + r} Q${cx - w / 2},${top} ${cx - w / 2 + r},${top} H${cx + w / 2 - r} Q${cx + w / 2},${top} ${cx + w / 2},${top + r} V${base} Z`
     : `M${cx - w / 2},${base} H${cx + w / 2} V${base + hgt} H${cx - w / 2} Z`
   return (
-    <g {...tip} className="outline-none">
+    <g {...tip} >
       <rect x={cx - w} y={0} width={w * 2} height={base + 30} fill="transparent" />
-      <path d={d} fill="var(--series-1)" />
+      <path d={d} fill="var(--neutral)" />
       {showLabel && (
-        <text x={cx} y={top - 5} textAnchor="middle" fontSize={11} fill="var(--text-primary)" className="tabular">{pts(g.points)}</text>
+        <text x={cx} y={top - 5} textAnchor="middle" fontSize={12} fill="var(--text)" className="tabular">{pts(g.points)}</text>
       )}
     </g>
   )
@@ -149,52 +159,52 @@ function Column({ g, cx, w, y, base, showLabel }: { g: GamePoints; cx: number; w
 
 // ---------------------------------------------------------------- meter + heatmap
 
-/** Thin probability meter: fill on a lighter track of the same ramp; value as text beside it. */
+/** Thin probability meter: longer and stronger as it gets likelier; value as text beside it. */
 export function Meter({ value, width = 120 }: { value: number; width?: number }) {
   return (
     <span className="inline-flex items-center gap-2">
       <svg width={width} height={8} aria-hidden className="hidden sm:block">
-        <rect width={width} height={8} rx={4} fill="var(--seq-100)" opacity={0.6} />
-        {value > 0 && <rect width={Math.max(8, value * width)} height={8} rx={4} fill="var(--series-1)" />}
+        <rect width={width} height={8} rx={4} fill="var(--border)" />
+        {value > 0 && <rect width={Math.max(8, value * width)} height={8} rx={4} fill={fill('over', value)} />}
       </svg>
       <span className="tabular w-12 text-right">{pct(value, value > 0 && value < 0.01 ? 1 : 0)}</span>
     </span>
   )
 }
 
-const SEQ = ['--seq-100', '--seq-200', '--seq-300', '--seq-400', '--seq-500', '--seq-600', '--seq-700']
+/** Cell strengths, in steps. Mid-blues where neither light nor dark text is readable are skipped. */
+const STEPS = [0.3, 0.36, 0.42, 0.48, 0.8, 0.9, 1]
 
-/** Probability -> sequential step (0 = transparent). Light steps get dark ink, dark steps white. */
+/** Probability -> cell color (0 = transparent), with text that is readable on it. */
 function seqStep(p: number): { fill: string; ink: string } {
-  if (p < 0.005) return { fill: 'transparent', ink: 'var(--text-secondary)' }
-  const i = Math.min(SEQ.length - 1, Math.floor(p * SEQ.length))
-  return { fill: `var(${SEQ[i]})`, ink: `var(--seq-ink-${i})` }
+  if (p < 0.005) return { fill: 'transparent', ink: 'var(--muted)' }
+  const s = STEPS[Math.min(STEPS.length - 1, Math.floor(p * STEPS.length))]
+  return { fill: `color-mix(in srgb, var(--over) ${s * 100}%, var(--surface))`, ink: s < 0.6 ? 'var(--text)' : 'var(--bg)' }
 }
 
-/** Seeds across, teams down. Shrinks to fit a narrow card (a phone) down to 26px cells,
- * and scrolls sideways past that (a big league on a small phone). */
+/** Seeds across, teams down. Always as wide as its card: cells shrink to fit, and the ones too
+ * small for a number show it in the tooltip. */
 export function SeedHeatmap({ rows, playoffTeams }: { rows: { name: string; dist: number[] }[]; playoffTeams: number }) {
   const [ref, avail] = useWidth()
-  const n = rows[0]?.dist.length ?? 0
-  const fits = avail >= 150 + n * 44 + 4
-  const labelW = fits ? 150 : 96
-  const cell = fits ? 44 : Math.max(26, Math.floor((avail - labelW - 4) / Math.max(1, n)))
-  const rowH = Math.max(24, Math.round(cell * 0.66))
-  const maxChars = fits ? 20 : 13
+  const n = Math.max(1, rows[0]?.dist.length ?? 0)
+  const labelW = avail >= 640 ? 160 : 92
+  const cell = Math.min(72, (avail - labelW - 2) / n)
+  const rowH = Math.max(26, Math.min(32, Math.round(cell * 0.66)))
+  const maxChars = avail >= 640 ? 20 : 12
+  const every = Math.max(1, Math.ceil(20 / Math.max(1, cell)))
   return (
-    <div className="overflow-x-auto" ref={ref}>
-      {avail > 0 && <svg width={labelW + n * cell + 4} height={22 + rows.length * rowH} role="img" aria-label="Probability of each final seed by team">
-        {Array.from({ length: n }, (_, s) => (
-          <text key={s} x={labelW + s * cell + cell / 2} y={14} textAnchor="middle" fontSize={11}
-            fill="var(--text-secondary)" fontWeight={s < playoffTeams ? 600 : 400}>
-            {`#${s + 1}`}
+    <div ref={ref}>
+      {avail > 0 && <svg width={avail} height={22 + rows.length * rowH} role="img" aria-label="Probability of each final seed by team" className="block">
+        {Array.from({ length: n }, (_, s) => s % every === 0 && (
+          <text key={s} x={labelW + s * cell + cell / 2} y={14} textAnchor="middle" fontSize={12} fill="var(--muted)">
+            {cell < 32 ? s + 1 : `#${s + 1}`}
           </text>
         ))}
-        <line x1={labelW + playoffTeams * cell + 1} x2={labelW + playoffTeams * cell + 1} y1={18}
-          y2={22 + rows.length * rowH} stroke="var(--axis)" strokeWidth={1} />
+        <line x1={labelW + playoffTeams * cell} x2={labelW + playoffTeams * cell} y1={18}
+          y2={22 + rows.length * rowH} stroke="var(--muted)" strokeWidth={1} />
         {rows.map((r, ri) => (
           <g key={r.name} transform={`translate(0, ${22 + ri * rowH})`}>
-            <text x={labelW - 8} y={rowH / 2 + 4} textAnchor="end" fontSize={fits ? 12 : 11} fill="var(--text-primary)">
+            <text x={0} y={rowH / 2 + 4} fontSize={12} fill="var(--text)">
               {r.name.length > maxChars ? `${r.name.slice(0, maxChars - 1)}…` : r.name}
             </text>
             {r.dist.map((p, s) => <HeatCell key={s} p={p} x={labelW + s * cell} w={cell} h={rowH} team={r.name} seed={s + 1} />)}
@@ -209,11 +219,11 @@ function HeatCell({ p, x, w, h, team, seed }: { p: number; x: number; w: number;
   const { fill, ink } = seqStep(p)
   const tip = useTipHandlers(<TipRow label={`${team} finishes #${seed}`} value={pct(p, 1)} />)
   return (
-    <g {...tip} className="outline-none">
+    <g {...tip} >
       <rect x={x + 1} y={1} width={w - 2} height={h - 2} rx={4} fill={fill}
-        stroke={p < 0.005 ? 'var(--grid)' : 'none'} strokeWidth={1} />
-      {p >= 0.1 && (
-        <text x={x + w / 2} y={h / 2 + 4} textAnchor="middle" fontSize={w < 36 ? 10 : 11} fill={ink} className="tabular">
+        stroke={p < 0.005 ? 'var(--border)' : 'none'} strokeWidth={1} />
+      {p >= 0.1 && w >= 24 && (
+        <text x={x + w / 2} y={h / 2 + 4} textAnchor="middle" fontSize={12} fill={ink} className="tabular">
           {w < 36 ? Math.round(p * 100) : pct(p)}{/* narrow cells: the number without "%" */}
         </text>
       )}
@@ -223,47 +233,38 @@ function HeatCell({ p, x, w, h, team, seed }: { p: number; x: number; w: number;
 
 // ---------------------------------------------------------------- win split
 
-/**
- * Two-part 100% bar: share of simulations each player wins. Segments are separated by a
- * 2px surface gap; names and values sit outside the bar in text ink (identity by the dot).
- */
-export function WinSplit({ a, b }: {
-  a: { name: string; p: number; color: string }
-  b: { name: string; p: number; color: string }
-}) {
-  const tipA = useTipHandlers(<TipRow label={`${a.name} scores more`} value={pct(a.p, 1)} />)
-  const tipB = useTipHandlers(<TipRow label={`${b.name} scores more`} value={pct(b.p, 1)} />)
-  const wa = Math.max(0.5, Math.min(99.5, a.p * 100))
+/** A two-part 100% bar: the favorite in over, the other in under, stronger the surer it is.
+ *  A toss-up is neutral on both sides. */
+export function WinBar({ a, label }: { a: number; label?: string }) {
+  const part = (p: number) => ({ width: `${Math.max(0.5, Math.min(99.5, p * 100))}%`, background: fill(callTone(p), certainty(p)) })
+  return (
+    <div className="flex h-3 gap-0.5 overflow-hidden rounded-full" role={label ? 'img' : undefined} aria-label={label}>
+      <span style={part(a)} />
+      <span style={part(1 - a)} />
+    </div>
+  )
+}
+
+/** Share of simulations each player wins, with names and values above the bar. */
+export function WinSplit({ a, b }: { a: { name: string; p: number }; b: { name: string; p: number } }) {
+  const side = (s: { name: string; p: number }, right = false) => (
+    <span className={`flex min-w-0 flex-col gap-x-2 ${right ? 'items-end text-right sm:flex-row-reverse' : 'sm:flex-row'} sm:items-baseline`}>
+      <span className="max-w-full truncate font-medium">{s.name}</span>
+      <span className="tabular text-lg font-bold whitespace-nowrap"><span aria-hidden>{ARROW[callTone(s.p)]}</span> <span>{pct(s.p)}</span></span>
+    </span>
+  )
   return (
     <div>
-      <div className="mb-2 flex items-end justify-between gap-4 text-sm">
-        <span className="flex min-w-0 flex-col gap-x-2 sm:flex-row sm:items-center">
-          <span className="flex min-w-0 items-center gap-2">
-            <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: a.color }} aria-hidden />
-            <span className="truncate font-medium">{a.name}</span>
-          </span>
-          <span className="tabular text-lg font-bold">{pct(a.p)}</span>
-        </span>
-        <span className="flex min-w-0 flex-col items-end gap-x-2 sm:flex-row-reverse sm:items-center">
-          <span className="flex min-w-0 items-center gap-2">
-            <span className="truncate font-medium">{b.name}</span>
-            <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: b.color }} aria-hidden />
-          </span>
-          <span className="tabular text-lg font-bold">{pct(b.p)}</span>
-        </span>
-      </div>
-      <div className="flex h-3 w-full gap-[2px]" role="img"
-        aria-label={`${a.name} outscores ${b.name} in ${pct(a.p, 1)} of simulations`}>
-        <div {...tipA} className="h-full rounded-l-full outline-none" style={{ width: `${wa}%`, background: a.color }} />
-        <div {...tipB} className="h-full flex-1 rounded-r-full outline-none" style={{ background: b.color }} />
-      </div>
+      <div className="mb-2 flex items-end justify-between gap-4 text-sm">{side(a)}{side(b, true)}</div>
+      <WinBar a={a.p} label={`${a.name} outscores ${b.name} in ${pct(a.p, 1)} of simulations`} />
     </div>
   )
 }
 
 // ---------------------------------------------------------------- projections vs results
 
-export const SOURCE_COLOR = { ours: 'var(--series-1)', sleeper: 'var(--series-2)', espn: 'var(--text-tertiary)' }
+/** Ours is the brand color; the others are told apart by dash as well as shade. */
+export const SOURCE_COLOR = { ours: 'var(--primary)', sleeper: 'var(--text)', espn: 'var(--muted)' }
 const SOURCE_DASH = { ours: undefined, sleeper: '6 3', espn: '2 3' }
 type Src = keyof typeof SOURCE_COLOR
 const SRCS: Src[] = ['ours', 'sleeper', 'espn']
@@ -302,8 +303,8 @@ export function SourceLines({ rows, labels, height = 200 }: {
         {width > 0 && <svg width={width} height={height} role="img" aria-label="Projection error by week for each source">
           {niceTicks(lo, hi, 4).map((t) => (
             <g key={t}>
-              <line x1={pad.l} x2={width - pad.r} y1={y(t)} y2={y(t)} stroke="var(--grid)" />
-              <text x={pad.l - 6} y={y(t) + 3} textAnchor="end" fontSize={10} fill="var(--text-secondary)" className="tabular">{t}</text>
+              <line x1={pad.l} x2={width - pad.r} y1={y(t)} y2={y(t)} stroke="var(--border)" />
+              <text x={pad.l - 6} y={y(t) + 3} textAnchor="end" fontSize={12} fill="var(--muted)" className="tabular">{t}</text>
             </g>
           ))}
           {[...SRCS].reverse().map((s) => (
@@ -311,7 +312,7 @@ export function SourceLines({ rows, labels, height = 200 }: {
               strokeDasharray={SOURCE_DASH[s]} strokeLinejoin="round" />
           ))}
           {rows.map((r, i) => (
-            <WeekHit key={r.week} x={x(i) - band / 2} w={band} h={height} label={`W${r.week}`} cx={x(i)}
+            <WeekHit key={r.week} x={x(i) - band / 2} w={band} h={height} label={(rows.length - 1 - i) % labelStep(band) ? '' : `W${r.week}`} cx={x(i)}
               tip={<div><div className="mb-1 font-semibold">Week {r.week}</div>{SRCS.map((s) => <TipRow key={s} label={labels[s]} value={r[s].toFixed(2)} />)}</div>} />
           ))}
         </svg>}
@@ -323,14 +324,15 @@ export function SourceLines({ rows, labels, height = 200 }: {
 function WeekHit({ x, w, h, cx, label, tip }: { x: number; w: number; h: number; cx: number; label: string; tip: React.ReactNode }) {
   const handlers = useTipHandlers(tip)
   return (
-    <g {...handlers} className="outline-none">
+    <g {...handlers} >
       <rect x={x} y={0} width={w} height={h} fill="transparent" />
-      <text x={cx} y={h - 6} textAnchor="middle" fontSize={10} fill="var(--text-secondary)">{label}</text>
+      <text x={cx} y={h - 6} textAnchor="middle" fontSize={12} fill="var(--muted)">{label}</text>
     </g>
   )
 }
 
-/** A season of one player: what he scored (columns) over what we said (dot on an 80% band). */
+/** A season of one player: what he scored (columns, colored by whether it beat our projection)
+ *  and what we said (dot on an 80% band). */
 export function ProjectionChart({ games, width, height = 210 }: {
   games: { week: number; opponent: string | null; away?: boolean | null; points: number; ours: number | null; low: number | null; high: number | null }[]
   width: number; height?: number
@@ -346,23 +348,24 @@ export function ProjectionChart({ games, width, height = 210 }: {
     <svg width={width} height={height} role="img" aria-label="Points scored and projected, by week">
       {ticks.map((t) => (
         <g key={t}>
-          <line x1={pad.l} x2={width - pad.r} y1={y(t)} y2={y(t)} stroke="var(--grid)" />
-          <text x={pad.l - 6} y={y(t) + 3} textAnchor="end" fontSize={10} fill="var(--text-secondary)" className="tabular">{t}</text>
+          <line x1={pad.l} x2={width - pad.r} y1={y(t)} y2={y(t)} stroke="var(--border)" />
+          <text x={pad.l - 6} y={y(t) + 3} textAnchor="end" fontSize={12} fill="var(--muted)" className="tabular">{t}</text>
         </g>
       ))}
       {games.map((g, i) => {
         const cx = pad.l + band * (i + 0.5)
         return (
           <g key={g.week}>
-            <rect x={cx - bar / 2} y={Math.min(y(g.points), y(0))} width={bar} height={Math.max(1, Math.abs(y(0) - y(g.points)))} rx={2} fill="var(--series-1)" />
+            <rect x={cx - bar / 2} y={Math.min(y(g.points), y(0))} width={bar} height={Math.max(1, Math.abs(y(0) - y(g.points)))} rx={2}
+              fill={fill(g.ours == null ? 'neutral' : changeTone(g.points - g.ours), 0.45)} />
             {g.ours != null && g.low != null && g.high != null && <>
-              <line x1={cx} x2={cx} y1={y(g.high)} y2={y(g.low)} stroke="var(--series-2)" strokeWidth={2} opacity={0.55} />
-              <circle cx={cx} cy={y(g.ours)} r={4} fill="var(--series-2)" stroke="var(--surface-1)" strokeWidth={1.5} />
+              <line x1={cx} x2={cx} y1={y(g.high)} y2={y(g.low)} stroke="var(--muted)" strokeWidth={2} />
+              <circle cx={cx} cy={y(g.ours)} r={4} fill="var(--text)" stroke="var(--surface)" strokeWidth={1.5} />
             </>}
-            <WeekHit x={cx - band / 2} w={band} h={height} cx={cx} label={`W${g.week}`}
+            <WeekHit x={cx - band / 2} w={band} h={height} cx={cx} label={(games.length - 1 - i) % labelStep(band) ? '' : `W${g.week}`}
               tip={<div>
                 <div className="mb-1 font-semibold">Week {g.week} {versus(g)}</div>
-                <TipRow label="scored" value={pts(g.points)} />
+                <TipRow label="scored" value={`${pts(g.points)}${g.ours == null ? '' : g.points > g.ours ? ' ▲' : g.points < g.ours ? ' ▼' : ''}`} />
                 {g.ours != null && <TipRow label="we projected" value={pts(g.ours)} />}
                 {g.low != null && g.high != null && <TipRow label="80% range" value={`${pts(g.low)} – ${pts(g.high)}`} />}
               </div>} />

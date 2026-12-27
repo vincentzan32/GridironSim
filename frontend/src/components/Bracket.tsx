@@ -17,8 +17,8 @@ export function Bracket({ games, teams, week }: { games: BracketGame[]; teams: T
           <section key={i} aria-label={roundName(last - i - 1)} className="flex min-w-0 flex-col gap-3">
             <div className="flex items-center gap-2">
               <h3 className="text-sm font-semibold">{roundName(last - i - 1)}</h3>
-              <span className="faint text-xs">week {weeks.join('–')}</span>
-              {live && <span className="rounded-full px-2 py-0.5 text-[11px] font-bold" style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}>Now</span>}
+              <span className="muted text-xs">week {weeks.join('–')}</span>
+              {live && <span className="tag tag-strong">Now</span>}
             </div>
             <div className="flex flex-1 flex-col justify-around gap-3">
               {round.map((g, k) => (
@@ -39,9 +39,9 @@ function Side({ name, p, score, final }: { name?: string; p: number | null; scor
   const won = final && p === 1
   const lost = final && p === 0
   return (
-    <div className="flex items-center justify-between gap-3 px-3 py-2 text-sm" style={lost ? { opacity: 0.75 } : undefined}>
-      <span className={`truncate ${won ? 'font-bold' : 'font-medium'} ${name ? '' : 'faint'}`}>{name ?? 'To be decided'}</span>
-      <span className="tabular shrink-0 font-semibold">{final && score != null ? pts(score) : p != null ? pct(p) : ''}</span>
+    <div className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+      <span className={`truncate ${won ? 'font-bold' : 'font-medium'} ${name && !lost ? '' : 'muted'}`}>{name ?? 'To be decided'}</span>
+      <span className={`tabular shrink-0 font-semibold ${lost ? 'muted' : ''}`}>{final && score != null ? pts(score) : p != null ? pct(p) : ''}</span>
     </div>
   )
 }

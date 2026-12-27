@@ -28,7 +28,7 @@ export function AuctionRoom({ players, config, budget, sales, onSales, onNew }: 
   }
   return (
     <div className="space-y-5">
-      <div className="card p-5" data-testid="auction-status">
+      <div className="card pad" data-testid="auction-status">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <StatTile label="Money left" value={`$${s.money}`} sub={`of $${budget}`} />
           <StatTile label="Max bid" value={`$${s.maxBid}`} sub="keeps $1 for each other spot" />
@@ -37,8 +37,8 @@ export function AuctionRoom({ players, config, budget, sales, onSales, onNew }: 
             sub={s.inflation > 0.005 ? 'players left cost more' : s.inflation < -0.005 ? 'players left cost less' : 'nothing over- or underpaid'} />
         </div>
         <div className="mt-4 flex flex-wrap justify-end gap-2">
-          <button className="input text-sm font-medium disabled:opacity-45" disabled={!sales.length} onClick={() => onSales(sales.slice(0, -1))}>Undo</button>
-          <button className="input text-sm font-medium" onClick={onNew}>New draft</button>
+          <button className="btn-quiet" disabled={!sales.length} onClick={() => onSales(sales.slice(0, -1))}>Undo</button>
+          <button className="btn-quiet" onClick={onNew}>New draft</button>
         </div>
       </div>
 
@@ -49,13 +49,13 @@ export function AuctionRoom({ players, config, budget, sales, onSales, onNew }: 
         <div className="space-y-5 lg:col-span-2">
           <MyTeam roster={roster} c={config} />
           {sales.length > 0 && (
-            <section className="card p-5" aria-label="Sold">
+            <section className="card pad" aria-label="Sold">
               <h2 className="mb-3 font-semibold">Sold</h2>
-              <ul className="max-h-72 space-y-1.5 overflow-auto text-sm" tabIndex={0} aria-label="Players sold">
+              <ul className="max-h-72 space-y-1.5 overflow-y-auto text-sm" tabIndex={0} aria-label="Players sold">
                 {[...sales].reverse().map((x) => (
                   <li key={x.id} className="flex items-center gap-3">
                     <span className="truncate">{byId.get(x.id)?.name}</span>
-                    {x.mine && <span className="rounded-md px-1.5 text-xs font-semibold" style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}>You</span>}
+                    {x.mine && <span className="tag tag-strong">You</span>}
                     <span className="tabular ml-auto font-semibold">${x.price}</span>
                   </li>
                 ))}
@@ -64,7 +64,7 @@ export function AuctionRoom({ players, config, budget, sales, onSales, onNew }: 
           )}
         </div>
       </div>
-      <p className="muted text-xs">
+      <p className="hang-quote muted text-xs">
         “Worth” is what he’s worth to your team now: his projected points above someone you could get for $1, as a share of the money
         in the room, and less if he’d sit on your bench.
         {twoQb ? ' There’s no going rate here: we only have draft positions from leagues that start one quarterback.'
@@ -81,12 +81,12 @@ function OnTheBlock({ p, maxBid, showGoing, onSell, onCancel }: {
   const [text, setText] = useState(String(showGoing ? p.going : p.worth || 1))
   const price = /^\d+$/.test(text) ? Number(text) : 0
   return (
-    <section className="card p-5" aria-label="On the block" data-testid="on-the-block" style={{ borderColor: 'var(--accent)' }}>
+    <section className="card pad" aria-label="On the block" data-testid="on-the-block" style={{ borderColor: 'var(--text)' }}>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
         <div className="min-w-48 flex-1">
           <div className="flex items-center gap-2"><PositionBadge pos={p.player.position} /><h2 className="truncate font-semibold">{p.player.name}</h2></div>
           <p className="muted mt-1 text-sm">
-            {p.worth > 0 ? <>Bid up to <strong className="text-[var(--text-primary)]">${p.worth}</strong></> : 'Your roster doesn’t need him'}
+            {p.worth > 0 ? <>Bid up to <strong className="text-[var(--text)]">${p.worth}</strong></> : 'Your roster doesn’t need him'}
             {showGoing && <>, likely to go for about ${p.going}</>}.{p.worth > 0 && !p.fills && ' He’d be a backup for you.'}
           </p>
         </div>
@@ -94,10 +94,13 @@ function OnTheBlock({ p, maxBid, showGoing, onSell, onCancel }: {
           <input className="input w-24" inputMode="numeric" value={text} onChange={(e) => setText(e.target.value.trim())} /></label>
         <div className="flex flex-wrap gap-2 self-end">
           <button className="btn" disabled={price < 1 || price > maxBid} onClick={() => onSell(price, true)}>I got him</button>
-          <button className="input text-sm font-medium disabled:opacity-45" disabled={price < 1} onClick={() => onSell(price, false)}>Someone else did</button>
-          <button className="input text-sm font-medium" onClick={onCancel}>Cancel</button>
+          <button className="btn-quiet" disabled={price < 1} onClick={() => onSell(price, false)}>Someone else did</button>
+          <button className="btn-quiet" onClick={onCancel}>Cancel</button>
         </div>
       </div>
+      {(price < 1 || price > maxBid) && <p className="mt-3 text-sm" role="alert">{price < 1
+        ? <><strong>Not a price.</strong> Enter a whole number of dollars, at least 1.</>
+        : <><strong>Over your max bid.</strong> You can spend ${maxBid} at most and still fill your roster. Someone else can still have paid this.</>}</p>}
     </section>
   )
 }
@@ -109,35 +112,35 @@ function PriceList({ prices, showGoing, onPick }: { prices: Price[]; showGoing: 
   const list = prices.filter((p) => (pos === 'All' || p.player.position === pos) && clean(p.player.name).includes(clean(q)))
   return (
     <section className="card overflow-hidden" aria-label="Prices">
-      <div className="space-y-3 p-4">
+      <div className="space-y-3 pt-5 pb-4 pad-x">
         <input className="input w-full" placeholder="Find a player…" aria-label="Find a player" value={q} onChange={(e) => setQ(e.target.value)} />
-        <div className="overflow-x-auto"><Segmented label="Position" options={FILTERS} value={pos} onChange={setPos} /></div>
+        <div><Segmented label="Position" options={FILTERS} value={pos} onChange={setPos} /></div>
       </div>
-      <div className="max-h-[560px] overflow-auto" tabIndex={0} aria-label="Player prices">
-        <table className="data-table">
+      <div className="inset-focus max-h-[560px] overflow-y-auto" tabIndex={0} aria-label="Player prices">
+        <table className="data-table edge">
           <thead><tr>
-            <th className="py-2.5 pr-2 pl-4">Player</th><th className="hidden px-2 text-right sm:table-cell">Proj</th>
+            <th className="py-2.5 pr-2">Player</th><th className="hidden px-2 text-right sm:table-cell">Proj</th>
             {showGoing && <th className="px-2 text-right">Going</th>}<th className="px-2 text-right">Worth</th>
-            <th className="pr-4 pl-2"><span className="sr-only">Bid</span></th>
+            <th className="pl-2"><span className="sr-only">Bid</span></th>
           </tr></thead>
           <tbody>
             {list.slice(0, 100).map((p) => (
               <tr key={p.player.player_id}>
-                <td className="max-w-44 py-2 pr-2 pl-4"><span className="flex items-center gap-2"><PositionBadge pos={p.player.position} />
+                <td className="w-full max-w-0 py-2 pr-2"><span className="flex items-center gap-2"><PositionBadge pos={p.player.position} />
                   <span className="min-w-0"><span className="block truncate font-medium">{p.player.name}</span>
-                    <span className="faint text-[11px]">{p.player.team ?? 'No team'}{!p.fills && ' · backup'}</span></span></span></td>
+                    <span className="muted text-xs">{p.player.team ?? 'No team'}{!p.fills && ' · backup'}</span></span></span></td>
                 <td className="muted tabular hidden px-2 text-right sm:table-cell">{Math.round(p.player.points)}</td>
                 {showGoing && <td className="muted tabular px-2 text-right">${p.going}</td>}
-                <td className="tabular px-2 text-right font-bold" style={showGoing && p.worth - p.going >= BARGAIN ? { color: 'var(--good)' } : undefined}>${p.worth}</td>
-                <td className="py-1.5 pr-4 pl-2 text-right">
-                  <button className="rounded-lg px-3 py-1.5 text-xs font-semibold" style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}
+                <td className="tabular px-2 text-right font-bold" style={showGoing && p.worth - p.going >= BARGAIN ? { color: 'var(--over)' } : undefined}>{showGoing && p.worth - p.going >= BARGAIN && '▲ '}${p.worth}</td>
+                <td className="py-1.5 pl-2 text-right">
+                  <button className="btn-quiet btn-sm"
                     aria-label={`Bid on ${p.player.name}`} onClick={() => { onPick(p.player.player_id); setQ(''); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>Bid</button>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
-        {!list.length && <p className="muted p-4 text-sm">No players match.</p>}
+        {!list.length && <p className="muted py-4 text-sm pad-x">No players match.</p>}
       </div>
     </section>
   )

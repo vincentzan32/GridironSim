@@ -1,0 +1,11 @@
+[
+  { "path": "/", "label": "Projections", "title": "Projections", "description": "Every player's projected fantasy points this week, with the range of likely outcomes." },
+  { "path": "/matchups", "label": "Matchups", "title": "Matchups", "description": "Live points and win chances for this week's games in your league." },
+  { "path": "/player", "label": "Players", "title": "Players", "description": "Look up any player's projections, stats, and how close past projections came." },
+  { "path": "/start-sit", "label": "Start / Sit", "title": "Start / Sit", "description": "Who scores more this week? Compare up to five players over 10,000 simulations." },
+  { "path": "/trade", "label": "Trade", "title": "Trade evaluator", "description": "See how a trade changes both teams' points, playoff odds and title odds." },
+  { "path": "/playoffs", "label": "Playoffs", "title": "Playoff odds", "description": "Playoff and title odds for your league, from 10,000 simulated seasons." },
+  { "path": "/advisor", "label": "Advisor", "title": "Advisor", "description": "Lineup, waiver and trade advice for your team, ranked by title odds." },
+  { "path": "/draft", "label": "Draft", "title": "Draft room", "description": "Mock drafts, auctions, and live advice during your real draft." },
+  { "path": "/accuracy", "label": "Accuracy", "title": "Projection accuracy", "description": "How our projections compare with Sleeper's and ESPN's, week by week." }
+]

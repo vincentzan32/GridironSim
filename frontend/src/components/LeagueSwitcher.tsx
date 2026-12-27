@@ -8,19 +8,19 @@ import { ErrorBox, Icon, Segmented } from './ui'
 export function LeagueSwitcher({ siteLeague }: { siteLeague: string | null | undefined }) {
   const lg = useLeague()
   const [open, setOpen] = useState(false)
-  const label = lg.name ?? (lg.ownersLoading ? 'Loading league…' : 'Connect a league')
+  const label = lg.ownersError ? 'League didn’t load' : lg.name ?? (lg.ownersLoading ? 'Loading league…' : 'Connect a league')
   // "2026 Fantasy Full PPR" already says its format.
   const fmt = scoringLabel(lg.scoring)
   const showFmt = !!lg.name && !lg.name.toLowerCase().includes(fmt.toLowerCase())
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} data-testid="league-switcher"
-        className="flex max-w-36 min-w-0 shrink-0 items-center gap-2 rounded-full sm:max-w-56 border px-3 py-1 text-xs font-medium transition-colors hover:bg-[var(--hover)]"
-        style={{ borderColor: lg.ownersError ? 'var(--critical)' : 'var(--border)' }}
+        className="flex w-44 min-w-0 shrink-0 items-center justify-between gap-2 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors hover:bg-[var(--hover)] sm:w-60"
+        style={{ borderColor: lg.ownersError ? 'var(--danger)' : 'var(--border)' }}
         title={lg.ownersError ? `This league didn't load: ${lg.ownersError.message}` : 'Switch or connect a league'}>
-        <span className="truncate">{label}</span>
-        {showFmt && <span className="faint hidden whitespace-nowrap lg:inline">{fmt}</span>}
-        <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} aria-hidden>
+        <span className="min-w-0 flex-1 truncate text-left">{label}</span>
+        {showFmt && <span className="muted hidden whitespace-nowrap sm:inline">{fmt}</span>}
+        <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} className="shrink-0" aria-hidden>
           <path d="m6 9 6 6 6-6" />
         </svg>
       </button>
@@ -50,10 +50,10 @@ function LeagueDialog({ siteLeague, onClose }: { siteLeague: string | null | und
   const showDemo = (lg.league?.key ?? siteLeague) !== 'demo' && !others.some((r) => r.key === 'demo')
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 pt-[8vh]"
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 pt-[8vh] fade-in" style={{ background: 'color-mix(in srgb, var(--bg) 80%, transparent)' }}
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-labelledby={titleId}
-        className="card fade-up w-full max-w-lg p-5" style={{ background: 'var(--page)' }}>
+        className="card modal pad w-full max-w-lg">
         <div className="mb-4 flex items-start justify-between gap-3">
           <h2 id={titleId} className="text-lg font-bold tracking-tight">Your league</h2>
           <button type="button" onClick={onClose} aria-label="Close" className="muted rounded-md p-1 hover:bg-[var(--hover)]">
@@ -81,19 +81,19 @@ function LeagueDialog({ siteLeague, onClose }: { siteLeague: string | null | und
             <ul className="space-y-1.5">
               {showSite && (
                 <Row label="This site's league" sub="The league this app was set up for"
-                  action={<button type="button" className="btn text-xs" onClick={() => { lg.useSiteLeague(); onClose() }}>Switch</button>} />
+                  action={<button type="button" className="btn btn-sm" onClick={() => { lg.useSiteLeague(); onClose() }}>Switch</button>} />
               )}
               {others.map((r) => (
                 <Row key={r.key} label={r.name} sub={`${platformName(r.platform)} · ${scoringLabel(r.scoring)}`}
                   action={<>
-                    <button type="button" className="btn text-xs" onClick={() => choose(r)}>Switch</button>
+                    <button type="button" className="btn btn-sm" onClick={() => choose(r)}>Switch</button>
                     <button type="button" className="muted rounded-md p-1 hover:bg-[var(--hover)]" aria-label={`Forget ${r.name}`}
                       onClick={() => lg.forget(r.key)}><Icon.x /></button>
                   </>} />
               ))}
               {showDemo && (
                 <Row label="Demo league" sub="A sample 8-team league, to look around"
-                  action={<button type="button" className="btn text-xs" onClick={() => choose(
+                  action={<button type="button" className="btn btn-sm" onClick={() => choose(
                     { key: 'demo', name: 'Demo League', platform: 'demo', scoring: 'ppr', myTeamId: '1' })}>Try it</button>} />
               )}
             </ul>
@@ -120,7 +120,7 @@ function Row({ label, sub, action }: { label: ReactNode; sub?: ReactNode; action
     <li className="flex items-center gap-3 rounded-lg border px-3 py-2" style={{ borderColor: 'var(--border)' }}>
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-medium">{label}</div>
-        {sub && <div className="faint truncate text-xs">{sub}</div>}
+        {sub && <div className="muted truncate text-xs">{sub}</div>}
       </div>
       <div className="flex shrink-0 items-center gap-1">{action}</div>
     </li>
@@ -203,7 +203,7 @@ function ConnectForm({ onConnect }: { onConnect: (l: SavedLeague) => void }) {
           placeholder={platform === 'Sleeper' ? 'Sleeper username, league ID or link' : 'ESPN league ID or link'} />
         <button className="btn" disabled={busy || !text.trim()}>{busy ? 'Looking…' : 'Find'}</button>
       </form>
-      <p className="faint mt-2 text-xs">
+      <p className="muted mt-2 text-xs">
         {platform === 'Sleeper'
           ? 'Sleeper leagues are public, so no login is needed.'
           : 'Public ESPN leagues only (League settings → make viewable to public). Private leagues can\'t be read without the owner\'s login cookies, which this site never asks for.'}
@@ -215,7 +215,7 @@ function ConnectForm({ onConnect }: { onConnect: (l: SavedLeague) => void }) {
         <ul className="mt-3 space-y-1.5" aria-label="Your leagues">
           {found.leagues.map((l: ConnectLeague) => (
             <Row key={l.key} label={l.name} sub={`${l.teams} teams · ${scoringLabel(l.scoring_format)} · ${l.season}`}
-              action={<button type="button" className="btn text-xs" disabled={busy}
+              action={<button type="button" className="btn btn-sm" disabled={busy}
                 onClick={() => load(l.key, found.user.user_id)}>Choose</button>} />
           ))}
         </ul>
