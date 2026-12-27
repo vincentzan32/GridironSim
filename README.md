@@ -529,14 +529,17 @@ serverless function), **Neon** Postgres, and **GitHub Actions** for the refresh.
   and local data out of uploads.
 - **Database (Neon):** load it once from a local database with
   `pg_dump --no-owner --no-acl ffproj | psql "<neon direct url>"`, then `alembic upgrade head`.
-- **Refresh:** [.github/workflows/refresh.yml](.github/workflows/refresh.yml) runs
-  `scripts/refresh.py` on Tuesdays (after Monday Night Football), on Saturday and Sunday
-  mornings (after the final injury reports) and shortly before kickoff on Thursdays, Sundays
-  and Mondays, against the
-  `PROD_DATABASE_URL` repository secret; it can also be run by hand from the Actions tab.
+- **Refresh:** [refresh.yml](.github/workflows/refresh.yml) runs `scripts/refresh.py` against
+  the `PROD_DATABASE_URL` repository secret, every morning during the season and again after
+  teams name their inactive players, about 90 minutes before kickoff. GitHub can start
+  scheduled jobs hours late, so [schedule.yml](.github/workflows/schedule.yml) checks every half
+  hour whether a refresh is due and hasn't run
+  ([refresh_due.py](scripts/refresh_due.py)), and starts one if so. A failed refresh is retried
+  up to twice. It can also be run by hand from the Actions tab.
   A new season starts on 1 August, as soon as nflverse has its schedule and rosters; the files
   that need games played are optional until week 1 is over. GitHub switches scheduled jobs off
-  after 60 days without activity in a public repo, so check in August that it's still on.
+  after 60 days without activity in a public repo, so check in August that
+  "Keep projections fresh" is still on.
 - **Vercel environment variables:** `DATABASE_URL` (Neon's pooled URL), `LEAGUE_PLATFORM`,
   `LEAGUE_ID`, `MY_TEAM`, `GEMINI_API_KEY`, `SHARED_RATE_LIMITS=true`,
   `CLIENT_IP_HEADER=x-real-ip`, and `FFPROJ_DATA_DIR=/tmp/ffproj` (only `/tmp` is writable).
