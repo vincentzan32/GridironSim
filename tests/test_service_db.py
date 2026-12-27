@@ -46,7 +46,8 @@ def engine(db_engine):
         season=2026, week=1, scoring="ppr", mean=[15.0, 12.0], q10=[5.0, 3.0], q90=[25.0, 10.0])
     put(MarketProjection, ["player_id", "season", "week", "source"],
         player_id=["p1", "p1", "p2", "p2"], season=2026, week=1,
-        source=["sleeper", "espn"] * 2, points=[14.0, 22.0, 13.0, 9.0], receptions=4.0)
+        source=["sleeper", "espn"] * 2, points=[14.0, 22.0, 13.0, 9.0], receptions=4.0,
+        stats=[{"rec_td": 1.0}, {"rec_td": 0.5}, {"rec": 4.0}, None])
     put(Game, ["game_id"], game_id=["g1", "g2", "g3", "g4"], season=2026, week=[1, 2, 3, 3],
         game_type="REG", home_team=["DET", "DET", "DET", "KC"],
         away_team=["GB", "MIN", "CHI", "LV"], home_score=[20, 24, 31, None],
@@ -79,6 +80,31 @@ def test_stats_follow_the_scoring_format(client):
     game = client.get("/players/p1/stats", params={"scoring": "half"}).json()["games"][0]
     assert (game["points"], game["sleeper"]) == (17.0, 12.0)  # half a point less per catch
     assert game["ours"] is None  # nothing stored in half PPR
+
+
+def test_a_leagues_own_rules_reach_every_number(client, engine):
+    """Two more points per receiving TD: p1 scored one in week 1, and the sites had him
+    down for 1.0 and 0.5 of one, so our projection goes up by 1.5."""
+    upsert_df(engine, MarketProjection.__table__, pd.DataFrame({
+        "player_id": ["p1"], "season": 2026, "week": 3, "source": "espn", "points": 9.0,
+        "receptions": 4.0, "stats": [{"rec_td": 0.5}]}),
+        ["player_id", "season", "week", "source"])
+    with engine.begin() as conn:
+        conn.exec_driver_sql("update player_weeks set receiving_tds = 1 where player_id = 'p1' "
+                             "and season = 2026 and week = 1")
+    rules = {"scoring": "ppr~rec_td:2"}
+    game = client.get("/players/p1/stats", params=rules).json()["games"][0]
+    assert (game["points"], game["ours"], game["sleeper"], game["espn"]) == (22.0, 16.5, 16.0, 23.0)
+    assert game["low"] == pytest.approx(5.5) and game["high"] == pytest.approx(27.5)
+    plain, custom = (client.get("/players/p1/projection", params=p).json()["projection"]
+                     for p in ({}, rules))
+    assert custom["mean"] == pytest.approx(plain["mean"] + 1.0)
+    assert custom["quantiles"]["0.90"] > plain["quantiles"]["0.90"] + 1.0  # wider, too
+    svc = Service(engine)
+    assert svc.book("ppr~rec_td:2")[1] is svc.book("ppr~rec_td:2")[1]  # kept in memory
+    for i in range(1, 12):
+        svc.book(f"ppr~rec_td:{i}")
+    assert sum("~" in f for f in svc._books) == service_module.CUSTOM_BOOKS
 
 
 def test_a_kickers_made_field_goals_are_added_up(client):
@@ -138,6 +164,9 @@ def test_draft_board(client, engine):
     assert [p["player_id"] for p in r["players"]] == ["p2", "p1", "sleeper-77"]
     assert r["players"][2]["sleeper_id"] == "77"  # a rookie we have no id of our own for
     assert r["players"][0]["last_points"] is None
+    # Another point per catch: receivers caught 17 passes on the way to 51 points.
+    more = client.get("/draft/board", params={"scoring": "ppr~rec:1"}).json()["players"][0]
+    assert more["points"] == pytest.approx(250 * (1 + 17 / 51), abs=0.1)
     assert client.get("/draft/board", params={"scoring": "std"}).status_code == 503
 
 

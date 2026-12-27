@@ -185,6 +185,8 @@ class MarketProjection(Base):
     source: Mapped[str] = mapped_column(String(8), primary_key=True)  # sleeper | espn
     points: Mapped[float] = mapped_column(Float)
     receptions: Mapped[float | None] = mapped_column(Float)
+    # {stat: projected amount} by the names in custom.RULES, for leagues with their own rules
+    stats: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
 
 
 class BacktestProjection(Base):

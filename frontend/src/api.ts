@@ -4,6 +4,16 @@ const BASE = import.meta.env.VITE_API_URL || '/api'
 
 export type Quantiles = Record<'0.05' | '0.10' | '0.25' | '0.50' | '0.75' | '0.90' | '0.95', number>
 
+export interface RestOfSeason {
+  season: number
+  weeks: number[]
+  /** `weeks` lines up with the list above; null = nothing left to play that week. */
+  players: {
+    player_id: string; name: string | null; position: string; team: string | null
+    injury: string | null; total: number; per_game: number; weeks: (number | null)[]
+  }[]
+}
+
 export interface Projection {
   player_id: string
   name: string | null
@@ -113,7 +123,8 @@ export interface LeagueTeam {
   roster: RosterPlayer[]
 }
 
-export type Scoring = 'ppr' | 'half' | 'std'
+/** ppr, half or std, plus a league's own rules if it has any: "ppr~pass_td:2". */
+export type Scoring = string
 
 export interface LeagueInfo {
   key: string
@@ -348,6 +359,8 @@ export const api = {
   meta: () => request<Meta>('/meta'),
   projections: (week?: number, position?: string, limit = 150) =>
     request<Projection[]>(`/projections${qs({ week, position, limit, scoring: S() })}`),
+  restOfSeason: (position?: string, limit = 150) =>
+    request<RestOfSeason>(`/projections/rest${qs({ position, limit, scoring: S() })}`),
   search: (q: string, week?: number) =>
     request<PlayerHit[]>(`/players/search${qs({ q, week, scoring: S() })}`),
   player: (id: string, week?: number) =>
