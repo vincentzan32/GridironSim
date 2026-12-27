@@ -115,9 +115,13 @@ def _rank_key(r: dict):
 
 
 def _weekly(ctx: AdvisorContext, add: str, drop: str | None) -> list[dict]:
-    """Projected points per remaining week for the add (and the drop), byes show as None."""
+    """Projected points per remaining week for the add (and the drop), byes show as None.
+    `played`: the add has none this week because his game has already begun."""
+    begun = ctx.info(add).nfl_team in ctx.started
     return [{"week": w, "add": _r(ctx.mean(add, w)),
-             "drop": _r(ctx.mean(drop, w)) if drop else None} for w in ctx.weeks]
+             "drop": _r(ctx.mean(drop, w)) if drop else None,
+             "played": begun and w == ctx.next_week and ctx.mean(add, w) is None}
+            for w in ctx.weeks]
 
 
 def _r(v):
@@ -139,7 +143,7 @@ def waivers(ctx: AdvisorContext, ev: Evaluator, top: int = 8, simulate_top: int 
 
 
 def streaming(ctx: AdvisorContext, ev: Evaluator, per_position: int = 3) -> list[dict]:
-    """K and DEF free agents for next week's matchup vs the one I start now."""
+    """K and DEF free agents for this week's matchup vs the one I start now."""
     week = ctx.next_week
     lk = ev.lookups.get(week, {})
     out = []

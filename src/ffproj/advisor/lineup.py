@@ -1,4 +1,4 @@
-"""Start/sit: the best lineup for next week vs the lineup currently set on the platform."""
+"""Start/sit: the best lineup for this week vs the lineup currently set on the platform."""
 
 from ffproj.advisor.context import AdvisorContext
 from ffproj.advisor.sim import Evaluator
