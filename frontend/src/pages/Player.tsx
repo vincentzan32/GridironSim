@@ -3,7 +3,7 @@ import { api } from '../api'
 import { GamesChart, RangeAxis, RangeBar, RangeKey } from '../components/charts'
 import { PlayerStats } from '../components/PlayerStats'
 import { OwnerTag } from '../components/owners'
-import { EmptyState, ErrorBox, Icon, Loading, PageTitle, PlayerSearch, PositionBadge, StatTile } from '../components/ui'
+import { EmptyState, ErrorBox, Icon, InjuryTag, Loading, PageTitle, PlayerSearch, PositionBadge, StatTile } from '../components/ui'
 import { pts, useAsync, useWidth } from '../hooks'
 import { SCORING_LABEL, useLeague } from '../league'
 import { useOwners } from '../owners'
@@ -42,6 +42,7 @@ export default function Player() {
       {d && who && (
         <PageTitle
           eyebrow={<span className="flex items-center gap-2"><PositionBadge pos={who.position} /><span>{who.team}</span>
+            <InjuryTag status={head?.injury} />
             {d.player?.age != null && <span>Age {Math.floor(d.player.age)}</span>}
             {id && <OwnerTag owners={owners} playerId={id} long />}</span>}
           title={who.name ?? 'Player'} />

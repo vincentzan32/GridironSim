@@ -87,6 +87,7 @@ async function main() {
       } },
     { file: 'accuracy.png', url: '/accuracy', h: 1100, wait: 'table tbody tr' },
     { file: 'startsit.png', url: `/start-sit?a=${pair[0].player_id}&b=${pair[1].player_id}`, h: 800, wait: 'text=Wins the matchup in' },
+    { file: 'matchups.png', url: '/matchups', h: 900, wait: '[data-testid=matchup]' },
     { file: 'playoffs.png', url: '/playoffs', h: 900, wait: 'table tbody tr' },
     { file: 'advisor.png', url: `/advisor?team=${contender.team_id}`, h: 1300, wait: '[data-testid=advisor-report]' },
     // The league dialog from the header button, cropped to the dialog.

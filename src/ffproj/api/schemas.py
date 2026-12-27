@@ -20,6 +20,7 @@ class Projection(BaseModel):
     opponent: str | None
     season: int
     week: int
+    injury: str | None = None  # Sleeper's status at the last refresh ("Questionable"...)
     mean: float
     quantiles: dict[str, float]  # "0.05" ... "0.95"
 
@@ -237,6 +238,45 @@ class PlayoffOdds(BaseModel):
     current_week: int = 0
     bracket: list[BracketGame] = []
     teams: list[TeamOdds]
+
+
+class MatchupPlayer(BaseModel):
+    slot: str
+    player_id: str | None          # None: empty slot, or a player we can't match
+    name: str | None = None
+    position: str | None = None
+    team: str | None = None
+    opponent: str | None = None
+    injury: str | None = None
+    projected: float               # expected final points
+    points: float | None = None    # points so far, once the player's game has started
+    left: float | None = None      # share of the game still to play; None = not playing
+
+
+class MatchupSide(BaseModel):
+    team_id: str
+    name: str
+    lineup_set: bool               # False: no lineup from the platform, so our best guess
+    points: float                  # so far
+    projected: float               # expected final score
+    low: float                     # 80% of simulated finals land between low and high
+    high: float
+    win_prob: float
+    players: list[MatchupPlayer]
+
+
+class MatchupGame(BaseModel):
+    a: MatchupSide
+    b: MatchupSide
+
+
+class Matchups(BaseModel):
+    league: str
+    week: int
+    playoffs: bool
+    live: bool                     # an NFL game is being played right now
+    has_live_points: bool          # the platform gives points during games (Sleeper)
+    games: list[MatchupGame]
 
 
 class RosterPlayer(BaseModel):

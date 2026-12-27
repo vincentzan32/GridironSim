@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api, type PlayerHit, type Projection } from '../api'
 import { RangeAxis, RangeBar, RangeKey, WinSplit } from '../components/charts'
-import { EmptyState, ErrorBox, Icon, Loading, PageTitle, PlayerSearch, PositionBadge } from '../components/ui'
+import { EmptyState, ErrorBox, Icon, InjuryTag, Loading, PageTitle, PlayerSearch, PositionBadge } from '../components/ui'
 import { pct, pts, useAsync, useWidth } from '../hooks'
 
 const BAR_W = 380
@@ -120,6 +120,7 @@ function PlayerCard({ p, prob, color, winner }: { p: Projection; prob: number; c
         <PositionBadge pos={p.position} />
         <span className="font-semibold">{p.name}</span>
         <span className="faint text-xs font-medium">{p.team} vs {p.opponent}</span>
+        <InjuryTag status={p.injury} />
         {winner && <span className="ml-auto rounded-full px-2 py-0.5 text-[11px] font-bold"
           style={{ background: 'var(--good-soft)', color: 'var(--good)' }}>START</span>}
       </div>

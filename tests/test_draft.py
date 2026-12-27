@@ -123,3 +123,20 @@ def test_build_board_learns_from_finished_seasons_only(db_engine):
     # Two finished seasons say 200 for the first receiver; half of 2026 (1800) is ignored.
     assert top["points"] == pytest.approx(200, abs=25) and top["last_points"] == 1800
     assert draft.build_board(db_engine, 2028, adp) == 0  # no ADP yet: nothing changes
+
+
+def test_preseason_adp_downloads_only_a_missing_season(tmp_path, caplog):
+    path = tmp_path / "adp.csv"
+    pd.concat([draft.parse_adp([_raw(1, "WR", 3.2)], s) for s in (2024, 2025, 2026)]).to_csv(
+        path, index=False)
+
+    def down(season):
+        raise RuntimeError("offline")
+
+    d = draft.preseason_adp(PLAYERS, 2025, path, down)
+    assert d["player_id"].tolist() == ["g1", "g1"] and d["season"].tolist() == [2024, 2025]
+    live = draft.preseason_adp(PLAYERS, 2027, path, lambda s: draft.parse_adp(
+        [_raw(9, "RB", 50.0, first="Bo", last="Two")], s))
+    assert live.iloc[-1][["player_id", "season", "ppr"]].tolist() == ["g2", 2027, 50.0]
+    assert len(draft.preseason_adp(PLAYERS, 2027, path, down)) == 3 and "offline" in caplog.text
+    assert draft.preseason_adp(PLAYERS, 2027, tmp_path / "none.csv", down).empty

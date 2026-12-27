@@ -122,6 +122,48 @@ def clean_injuries(raw: pd.DataFrame) -> pd.DataFrame:
     }).reset_index(drop=True)
 
 
+DEPTH_COLUMNS = ["player_id", "season", "week", "team", "depth"]
+CHART_TEAM_FIXES = {**TEAM_CODE_FIXES, "LAR": "LA", "JAC": "JAX", "WSH": "WAS"}
+
+
+def clean_depth_charts(raw: pd.DataFrame, games: pd.DataFrame, season: int) -> pd.DataFrame:
+    """One row per QB/RB/WR/TE on a team's depth chart going into each regular-season week.
+    depth: 1 = starter (a team has about three starting receivers).
+
+    nflverse changed sources. Through 2024 there is one chart per week. Since 2025 there are
+    dated snapshots: each game gets the last one from before game day, so a chart never
+    knows what happened in the game. Games still to come all get the latest snapshot.
+    """
+    if raw.empty:
+        return pd.DataFrame(columns=DEPTH_COLUMNS)
+    if "dt" not in raw:
+        d = raw[(raw["game_type"] == "REG") & (raw["formation"] == "Offense")
+                & raw["position"].isin(["QB", "RB", "FB", "WR", "TE"])]
+        d = d.rename(columns={"club_code": "team"}).assign(
+            depth=pd.to_numeric(d["depth_team"], errors="coerce"))
+    else:
+        d = raw[raw["pos_abb"].isin(["QB", "RB", "WR", "TE"])].copy()
+        d["taken"] = pd.to_datetime(d["dt"], utc=True).dt.tz_localize(None).astype(
+            "datetime64[ns]")
+        d["team"] = d["team"].replace(CHART_TEAM_FIXES)
+        # Receivers are numbered 1, 2, 3, 4... across three starting spots.
+        rank = d["pos_rank"].astype(int)
+        d["depth"] = rank.where(d["pos_abb"] != "WR", (rank - 1) // 3 + 1)
+        g = games[(games["season"] == season) & (games["game_type"] == "REG")]
+        sides = pd.concat([g[["week", "game_date", side]].rename(columns={side: "team"})
+                           for side in ("home_team", "away_team")])
+        sides["game_date"] = pd.to_datetime(sides["game_date"]).astype("datetime64[ns]")
+        snaps = d[["team", "taken"]].drop_duplicates().sort_values("taken")
+        latest = pd.merge_asof(sides.sort_values("game_date"), snaps, left_on="game_date",
+                               right_on="taken", by="team", allow_exact_matches=False)
+        d = latest.dropna(subset=["taken"]).merge(d, on=["team", "taken"])
+    d = d.dropna(subset=["gsis_id", "depth"]).rename(columns={"gsis_id": "player_id"})
+    d = d.assign(season=season, week=d["week"].astype(int), depth=d["depth"].astype(int),
+                 team=d["team"].replace(CHART_TEAM_FIXES))
+    return (d.groupby(["player_id", "season", "week", "team"], as_index=False)["depth"].min()
+            [DEPTH_COLUMNS])
+
+
 def clean_kicker_weeks(raw: pd.DataFrame, rules: ScoringRules | None = None) -> pd.DataFrame:
     """One row per kicker-game, same key as clean_player_weeks, with kicker points."""
     df = raw[raw["position"] == "K"].copy()

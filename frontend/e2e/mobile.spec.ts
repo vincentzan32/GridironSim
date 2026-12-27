@@ -39,6 +39,7 @@ test('every page fits the screen: nothing scrolls sideways', async ({ page }) =>
     [`/player/${a}`, () => expect(page.getByRole('heading', { name: 'Game log' })).toBeVisible()],
     [`/start-sit?a=${a}&b=${b}`, () => expect(page.getByRole('heading', { name: 'Outcome ranges' })).toBeVisible()],
     ['/trade', () => expect(page.getByText('Team A')).toBeVisible()],
+    ['/matchups', () => expect(page.getByTestId('matchup').first()).toBeVisible({ timeout: 45_000 })],
     ['/playoffs', () => expect(page.locator('table tbody tr').first()).toBeVisible({ timeout: 45_000 })],
     ['/accuracy', () => expect(page.getByText('How this works')).toBeVisible()],
     ['/draft', async () => {
@@ -61,7 +62,7 @@ test('the menu button lists the pages and closes after picking one', async ({ pa
   await expect(menu).toHaveCount(0) // the desktop row of links is hidden on a phone
   await button.click()
   await expect(button).toHaveAttribute('aria-expanded', 'true')
-  await expect(menu.getByRole('link')).toHaveCount(8)
+  await expect(menu.getByRole('link')).toHaveCount(9)
   await menu.getByRole('link', { name: 'Playoffs' }).click()
   await expect(page).toHaveURL(/\/playoffs$/)
   await expect(page.getByRole('heading', { name: 'Playoff odds' })).toBeVisible()

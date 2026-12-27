@@ -9,6 +9,7 @@ import { useLeague } from './league'
 import Accuracy from './pages/Accuracy'
 import Advisor from './pages/Advisor'
 import Draft from './pages/Draft'
+import Matchups from './pages/Matchups'
 import Player from './pages/Player'
 import Playoffs from './pages/Playoffs'
 import Rankings from './pages/Rankings'
@@ -17,6 +18,7 @@ import Trade from './pages/Trade'
 
 const NAV = [
   ['/', 'Projections'],
+  ['/matchups', 'Matchups'],
   ['/player', 'Players'],
   ['/start-sit', 'Start / Sit'],
   ['/trade', 'Trade'],
@@ -43,10 +45,10 @@ export default function App() {
             <span className="hidden text-[15px] font-bold tracking-tight sm:inline">GridironSim</span>
           </NavLink>
           {/* The full row of pages from 1024px up; smaller screens get the menu button. */}
-          <nav aria-label="Pages" className="hidden flex-1 gap-0.5 lg:flex">
+          <nav aria-label="Pages" className="hidden flex-1 lg:flex xl:gap-0.5">
             {NAV.map(([to, label]) => (
               <NavLink key={to} to={to} end={to === '/'}
-                className={({ isActive }) => `whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-medium transition-colors ${linkClass(isActive)}`}>
+                className={({ isActive }) => `whitespace-nowrap rounded-lg px-1.5 py-1.5 xl:px-2 text-sm font-medium transition-colors ${linkClass(isActive)}`}>
                 {label}
               </NavLink>
             ))}
@@ -54,10 +56,10 @@ export default function App() {
           <div className="flex-1 lg:hidden" />
           <LeagueSwitcher siteLeague={meta.data?.default_league} />
           {meta.data && (
-            <span className="hidden items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium xl:inline-flex"
-              style={{ borderColor: 'var(--border)' }} title={`Model ${meta.data.model_version}, updated ${meta.data.projections_updated}`}>
+            <span className="hidden shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium xl:inline-flex"
+              style={{ borderColor: 'var(--border)' }} title={`${meta.data.season} season, model ${meta.data.model_version}, updated ${meta.data.projections_updated}`}>
               <span className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--good)' }} aria-hidden />
-              {meta.data.season} · Week {meta.data.next_week}
+              Week {meta.data.next_week}
             </span>
           )}
           <ThemeToggle />
@@ -68,6 +70,7 @@ export default function App() {
         <div className="fade-up" key={`${lg.league?.key ?? 'site'}|${lg.scoring}`}>
           <Routes>
             <Route path="/" element={<Rankings />} />
+            <Route path="/matchups" element={<Matchups />} />
             <Route path="/player" element={<Player />} />
             <Route path="/player/:id" element={<Player />} />
             <Route path="/start-sit" element={<StartSit />} />

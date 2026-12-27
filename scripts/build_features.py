@@ -24,7 +24,7 @@ def main() -> None:
         start = time.time()
         history = tables.history_for(fmt)
         df = build_features(training_targets(history), history, tables.games, tables.players,
-                            roster_weeks=tables.roster_weeks, injuries=tables.injuries)
+                            **tables.context(fmt))
         out = features_path(fmt)
         df.to_parquet(out, index=False)
         cols = feature_columns(df)

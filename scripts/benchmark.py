@@ -19,6 +19,7 @@ from datetime import date
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
+from sqlalchemy import Engine
 
 from ffproj.config import FORMAT_LABELS, PROJECT_ROOT, REPORTS_DIR, features_path
 from ffproj.db.session import get_engine
@@ -79,6 +80,21 @@ def bootstrap(d: pd.DataFrame, ours: str, theirs: str, n: int = 4000, seed: int 
     return {k: (float(v.mean()), *np.percentile(v, [2.5, 97.5])) for k, v in out.items()}
 
 
+def blended(engine: Engine, seasons: list[int] | tuple[int, ...], others: bool = False
+            ) -> pd.DataFrame:
+    """Walk-forward projections for `seasons`, ours and the blend, in full PPR (`fmt` = "ppr").
+    `others` adds the other scoring formats for the seasons shown on the site."""
+    players = pd.read_sql("select * from players", engine)
+    raw = pd.concat([load_market(s, list(range(1, 19))) for s in seasons])
+    market = match_players(raw, players, load_directory())
+    jobs = [("ppr", s) for s in seasons]
+    if others:
+        jobs += [(f, s) for f in FORMAT_LABELS if f != "ppr" for s in seasons if s in SHOWN]
+    with ProcessPoolExecutor(WORKERS) as pool:
+        preds = pd.concat(pool.map(walk_forward, jobs), ignore_index=True)
+    return pd.concat([add_sources(g, market, f) for f, g in preds.groupby("fmt")])
+
+
 def report(d: pd.DataFrame) -> str:
     d = d.assign(startable=ev.relevant_mask(d, "season_avg"))
     d = d.dropna(subset=["sleeper", "espn"])
@@ -123,7 +139,8 @@ The 80% ranges contain the result {cov:.1%} of the time.
 {by_pos.to_markdown(index=False)}
 
 ## What the blend is
-The plain average of three numbers: our model's, Sleeper's and ESPN's
+The plain average of three numbers: our model's, Sleeper's and ESPN's, except that our number
+counts as at most 4 points from the sites' average: gaps that big are mostly news we missed
 (`src/ffproj/models/blend.py`). On its own our model is about level with the sites. The
 blend wins because the three make partly different mistakes. Weights fitted on past seasons,
 and feeding the sites' numbers to the model as features, did no better, so it stays simple.
@@ -133,7 +150,7 @@ and feeding the sites' numbers to the model as features, did no better, so it st
   typical error for a startable player much below 6 points.
 - The sites' archived numbers are taken to be what they showed before kickoff. They can't be
   checked, and any late edits would favor them (and, through them, the blend).
-- The method was chosen while looking at 2023-2025; 2026 was scored before the choice too.
+- The method and features were chosen while looking at these same seasons.
   Equal weights leave little to overfit, but no season here is completely untouched.
 - Tree counts and range calibration come from the production model, tuned on 2024.
 """
@@ -143,20 +160,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seasons", type=int, nargs="+", default=list(SEASONS))
     args = parser.parse_args()
-    players = pd.read_sql("select * from players", get_engine())
-    raw = pd.concat([load_market(s, list(range(1, 19))) for s in args.seasons])
-    market = match_players(raw, players, load_directory())
-
-    jobs = [("ppr", s) for s in args.seasons]
-    jobs += [(f, s) for f in FORMAT_LABELS if f != "ppr" for s in args.seasons if s in SHOWN]
-    with ProcessPoolExecutor(WORKERS) as pool:
-        preds = pd.concat(pool.map(walk_forward, jobs), ignore_index=True)
-
-    frames = {f: add_sources(g, market, f) for f, g in preds.groupby("fmt")}
+    d = blended(get_engine(), args.seasons, others=True)
     REPORTS_DIR.mkdir(exist_ok=True)
-    (REPORTS_DIR / "benchmark.md").write_text(report(frames["ppr"]), encoding="utf-8")
-    shown = pd.concat(frames.values())
-    shown = shown[shown["season"].isin(SHOWN)].rename(
+    (REPORTS_DIR / "benchmark.md").write_text(report(d[d["fmt"] == "ppr"]), encoding="utf-8")
+    shown = d[d["season"].isin(SHOWN)].rename(
         columns={"fmt": "scoring", "q0.10": "q10", "q0.90": "q90"})
     shown[[*KEY, "scoring", "mean", "q10", "q90"]].round(2).to_parquet(
         PROJECT_ROOT / "model_artifacts" / "backtest.parquet", index=False)

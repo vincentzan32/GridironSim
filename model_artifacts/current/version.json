@@ -1,20 +1,20 @@
 {
-  "model_version": "lgbm-20261224",
+  "model_version": "lgbm-20261226",
   "model_type": "global",
-  "trained_through": "2026 wk 15",
-  "test_mae": 4.256092564477196,
+  "trained_through": "2026 wk 16",
+  "test_mae": 4.209329187576146,
   "formats": {
     "ppr": {
       "model_type": "global",
-      "test_mae": 4.256092564477196
+      "test_mae": 4.209329187576146
     },
     "half": {
       "model_type": "global",
-      "test_mae": 3.8749517878618684
+      "test_mae": 3.827751209926165
     },
     "std": {
       "model_type": "global",
-      "test_mae": 3.5395619885685146
+      "test_mae": 3.5010612204642535
     }
   }
 }

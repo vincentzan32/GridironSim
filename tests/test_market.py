@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from ffproj.ingest import market as mk
-from ffproj.models.blend import MIN_COVERAGE, blend, market_wide
+from ffproj.models.blend import MAX_GAP, MIN_COVERAGE, blend, market_wide
 from ffproj.models.predict import apply_market
 
 SLEEPER = [
@@ -134,12 +134,21 @@ def _preds(n=2, mean=10.0):
 
 
 def test_blend_averages_whatever_sources_there_are():
-    s = pd.DataFrame({"sleeper": [16.0, np.nan], "espn": [13.0, 14.0]})
+    s = pd.DataFrame({"sleeper": [14.0, np.nan], "espn": [12.0, 14.0]})
     out = blend(_preds(), s)
-    assert out["mean"].tolist() == [13.0, 12.0]
+    assert out["mean"].tolist() == [12.0, 12.0]
     # The whole distribution moves with the mean.
-    assert out["q0.10"].tolist() == [7.0, 6.0] and out["q0.90"].tolist() == [21.0, 20.0]
+    assert out["q0.10"].tolist() == [6.0, 6.0] and out["q0.90"].tolist() == [20.0, 20.0]
     pd.testing.assert_frame_equal(blend(_preds(), pd.DataFrame(index=[0, 1])), _preds())
+
+
+def test_a_projection_far_from_every_site_counts_only_so_much():
+    preds = _preds(3)  # we say 10
+    sites = pd.DataFrame({"sleeper": [22.0, 11.0, np.nan], "espn": [20.0, np.nan, np.nan]})
+    out = blend(preds, sites)["mean"]
+    assert out[0] == pytest.approx((21 - MAX_GAP + 22 + 20) / 3)  # not (10 + 22 + 20) / 3
+    assert out[1] == pytest.approx(10.5)                          # close enough: untouched
+    assert out[2] == 10                                           # nothing to compare with
 
 
 def test_players_no_site_expects_to_play_are_shrunk():
@@ -168,8 +177,8 @@ def test_apply_market_blends_only_the_week_asked_for():
     feats = pd.DataFrame({"player_id": ["p1", "p2"], "position": ["WR", "WR"]}, index=[7, 8])
     preds = _preds().set_axis([7, 8])
     m = pd.DataFrame({"player_id": ["p1"], "season": [2026], "week": [3],
-                      "source": ["sleeper"], "points": [20.0], "receptions": [5.0]})
+                      "source": ["sleeper"], "points": [12.0], "receptions": [5.0]})
     out = apply_market(preds, feats, m, 2026, 3, "ppr")
-    assert out["mean"].tolist() == [15.0, 10.0]
+    assert out["mean"].tolist() == [11.0, 10.0]
     assert apply_market(preds, feats, m, 2026, 4, "ppr") is preds
     assert apply_market(preds, feats, None, 2026, 3, "ppr") is preds

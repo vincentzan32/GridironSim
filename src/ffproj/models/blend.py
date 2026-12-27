@@ -7,8 +7,13 @@ overfit. See reports/benchmark.md.
 
 A source that is missing (site down, player not matched) is left out of that average, so
 with neither site available this is exactly our own model.
+
+When we are far from the sites it is nearly always because they know something we can't (the
+starting QB was just ruled out, the starters are resting in week 18), so our number counts as
+at most MAX_GAP points from theirs. That was a little better in every season from 2023 to 2026.
 """
 
+import numpy as np
 import pandas as pd
 
 from ffproj.config import SCORING_FORMATS
@@ -16,6 +21,7 @@ from ffproj.config import SCORING_FORMATS
 # Fewer rows than this for a week and position group means the site hasn't published it yet:
 # then a player missing from it tells us nothing.
 MIN_COVERAGE = 100
+MAX_GAP = 4.0
 
 
 def market_wide(market: pd.DataFrame, fmt: str) -> pd.DataFrame:
@@ -41,7 +47,9 @@ def blend(preds: pd.DataFrame, sources: pd.DataFrame, offense: pd.Series | None 
     if sources.empty or not len(sources.columns):
         return out
     s = sources.reindex(out.index)
-    blended = pd.concat([out["mean"], s], axis=1).mean(axis=1)
+    theirs = s.mean(axis=1)
+    own = out["mean"].clip((theirs - MAX_GAP).fillna(-np.inf), (theirs + MAX_GAP).fillna(np.inf))
+    blended = pd.concat([own, s], axis=1).mean(axis=1)
     out = out.add(blended - out["mean"], axis=0)
     if offense is not None:
         published = [c for c in s if s.loc[offense, c].notna().sum() >= MIN_COVERAGE]

@@ -174,11 +174,26 @@ def test_league_book_locks_finished_games(engine):
     assert svc.league_book(lg)[1][3].loc["p1", "mean"] == 21.5
 
 
+def test_the_live_scoreboard_is_ahead_of_the_database(engine, monkeypatch):
+    svc = Service(engine)
+    assert svc.games_left(2026, 3) == {"DET": 0, "CHI": 0}  # no scoreboard: stored results
+    monkeypatch.setattr(service_module.scoreboard, "games_left",
+                        lambda season, week: {"KC": 0.4, "LV": 0.4, "GB": 1.0})
+    assert svc.games_left(2026, 3) == {"DET": 0, "CHI": 0, "KC": 0.4, "LV": 0.4}
+    ttl = []
+    monkeypatch.setattr(service_module, "fetch_league",
+                        lambda *_, ttl_seconds, **__: (ttl.append(ttl_seconds), []))
+    svc.league("sleeper:123")
+    monkeypatch.setattr(service_module.scoreboard, "games_left", lambda season, week: None)
+    svc.league("sleeper:123")
+    assert ttl == [service_module.LIVE_TTL, service_module.CACHE_TTL]
+
+
 def test_league_loading_and_the_sleeper_directory(engine, monkeypatch):
     svc = Service(engine)
     seen = {}
 
-    def fetch(players, season, key):
+    def fetch(players, season, key, ttl_seconds):
         seen.update(season=season, key=key, players=len(players))
         return "league", []
 
