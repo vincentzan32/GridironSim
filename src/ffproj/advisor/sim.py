@@ -7,8 +7,9 @@ The advisor compares dozens of "what if" rosters (add this free agent, make this
   (seed, player, week) (simulate.noise), so a player scores exactly the same in every scenario,
   and adding a free agent to the pool doesn't shift anyone else's draws. Differences between
   scenarios come from the roster change, not from simulation noise.
-* Caching. A team's simulated scores depend only on its roster, so they're cached by the
-  set of player ids; a trade re-scores just the teams it touches.
+* Caching. A team's simulated scores depend only on its roster (and on who it has already
+  started this week), so they're cached by team and set of player ids; a trade re-scores
+  just the teams it touches.
 * `season_odds` (the same standings/bracket code as the Playoff Odds page) turns team
   scores into playoff and title odds.
 """
@@ -17,7 +18,14 @@ import numpy as np
 import pandas as pd
 
 from ffproj.simulate.distributions import at_quantiles
-from ffproj.simulate.engine import QCOLS, lineup_from_lookup, season_odds, week_lookup
+from ffproj.simulate.engine import (
+    QCOLS,
+    lineup_from_lookup,
+    locked_starters,
+    roster_this_week,
+    season_odds,
+    week_lookup,
+)
 from ffproj.simulate.league import League
 from ffproj.simulate.noise import Noise
 
@@ -32,9 +40,10 @@ class Evaluator:
         self.weeks = list(league.sim_weeks)
         self.lookups = {w: week_lookup(book[w]) if w in book else {} for w in self.weeks}
         self.base = {t.team_id: list(t.player_ids) for t in league.teams}
+        self.locked = locked_starters(league, book)
         self.noise = Noise(book, n_sims, seed)
         self._draws: dict[tuple[str, int], np.ndarray] = {}
-        self._scores: dict[frozenset, np.ndarray] = {}
+        self._scores: dict[tuple[str, frozenset], np.ndarray] = {}
         self._odds: dict[tuple, pd.DataFrame] = {}
 
     # ------------------------------------------------------------------ building blocks
@@ -55,16 +64,23 @@ class Evaluator:
     def lineup(self, roster: list[str], week: int) -> list[str]:
         return lineup_from_lookup(roster, self.lookups.get(week, {}), self.league.slots)
 
-    def expected_points(self, roster: list[str], weeks: list[int] | None = None,
+    def team_lineup(self, team_id: str, roster: list[str], week: int) -> list[str]:
+        """The best lineup if the team had this roster. This week, whoever it has already
+        started stays in (engine.roster_this_week)."""
+        if week == self.league.current_week:
+            roster = roster_this_week(roster, team_id, self.locked)
+        return self.lineup(roster, week)
+
+    def expected_points(self, team_id: str, roster: list[str], weeks: list[int] | None = None,
                         weights: dict[int, float] | None = None) -> float:
-        """Sum of projected means of the best lineup each week (optionally weighted by
+        """Sum of projected means of the team's best lineup each week (optionally weighted by
         week): the fast screen used to shortlist candidates before simulating them."""
         total = 0.0
         for w in weeks or self.weeks:
             lk = self.lookups.get(w, {})
             wt = 1.0 if weights is None else weights.get(w, 1.0)
             if wt:
-                total += wt * sum(lk[p][1] for p in self.lineup(roster, w))
+                total += wt * sum(lk[p][1] for p in self.team_lineup(team_id, roster, w))
         return total
 
     def screen_weights(self, team_id: str) -> dict[int, float]:
@@ -90,12 +106,12 @@ class Evaluator:
             out = out + self.draw(pid, week)
         return out
 
-    def scores(self, roster: list[str]) -> np.ndarray:
-        """Simulated points of a roster's best lineup: array (len(weeks), n_sims)."""
-        key = frozenset(roster)
+    def scores(self, team_id: str, roster: list[str]) -> np.ndarray:
+        """Simulated points of the team's best lineup: array (len(weeks), n_sims)."""
+        key = (team_id, frozenset(roster))
         if key not in self._scores:
             self._scores[key] = np.array(
-                [self.lineup_scores(self.lineup(roster, w), w) for w in self.weeks]
+                [self.lineup_scores(self.team_lineup(team_id, roster, w), w) for w in self.weeks]
             ).reshape(len(self.weeks), self.n_sims)
         return self._scores[key]
 
@@ -111,10 +127,13 @@ class Evaluator:
             parts = [df for df in (self.book.get(w), extra.get(w)) if df is not None]
             base = parts[0][~parts[0].index.isin(changed)]
             book[w] = pd.concat([base, *parts[1:]]) if len(parts) > 1 else base
+            if len(parts) > 1 and "left" in base:  # simulate.live's columns: not started yet
+                book[w]["left"] = book[w]["left"].fillna(1.0)
+                book[w]["start_rank"] = book[w]["start_rank"].fillna(book[w]["mean"])
         ev = Evaluator(self.league, book, self.n_sims, self.seed)
         ev.noise = self.noise  # same luck: a returning receiver doesn't change his QB's draws
         ev._draws = {k: v for k, v in self._draws.items() if k[0] not in changed}
-        ev._scores = {k: v for k, v in self._scores.items() if not (k & changed)}
+        ev._scores = {k: v for k, v in self._scores.items() if not (k[1] & changed)}
         ev._odds = {k: v for k, v in self._odds.items()
                     if not any(r & changed for _, r in k)}
         return ev
@@ -125,7 +144,7 @@ class Evaluator:
         rosters = rosters or self.base
         key = tuple(sorted((t, frozenset(r)) for t, r in rosters.items()))
         if key not in self._odds:
-            scores = {t: self.scores(r) for t, r in rosters.items()}
+            scores = {t: self.scores(t, r) for t, r in rosters.items()}
             odds = season_odds(self.league, scores)
             df = odds.set_index("team_id")
             df.attrs["bracket"] = odds.attrs["bracket"]

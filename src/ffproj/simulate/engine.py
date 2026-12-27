@@ -134,9 +134,29 @@ def assign_slots(cands: list[tuple[float, str, str]], slots: dict) -> list[tuple
     return starters
 
 
+def locked_starters(league: League, book: Book) -> dict[str, str]:
+    """{player: the team that started him}, for this week's starters whose game has begun."""
+    proj = book.get(league.current_week)
+    if proj is None or "left" not in proj:  # set by simulate.live
+        return {}
+    begun = set(proj.index[proj["left"] < 1])
+    return {p: t.team_id for t in league.teams for p in t.starters if p in begun}
+
+
+def roster_this_week(roster: list[str], team_id: str, locked: dict[str, str]) -> list[str]:
+    """A (possibly changed) roster as it counts this week: a player whose game has begun
+    scores for the team that started him, even if he is dropped or traded now."""
+    if not locked:
+        return roster
+    return ([p for p in roster if p not in locked]
+            + [p for p, team in locked.items() if team == team_id])
+
+
 def team_scores(rosters: dict[str, list[str]], book: Book, draws: Draws, weeks: list[int],
-                slots: dict, unavailable_first_week: set | None = None) -> dict[str, np.ndarray]:
-    """Simulated points per team: {team_id: array (n_weeks, n_sims)}."""
+                slots: dict, unavailable_first_week: set | None = None,
+                locked: dict[str, str] | None = None) -> dict[str, np.ndarray]:
+    """Simulated points per team: {team_id: array (n_weeks, n_sims)}. `locked` is this
+    week's locked_starters."""
     out = {}
     for tid in sorted(rosters):
         weekly = []
@@ -145,6 +165,8 @@ def team_scores(rosters: dict[str, list[str]], book: Book, draws: Draws, weeks: 
             roster = rosters[tid]
             if wi == 0 and unavailable_first_week:
                 roster = [p for p in roster if p not in unavailable_first_week]
+            if wi == 0:
+                roster = roster_this_week(roster, tid, locked or {})
             starters = choose_lineup(roster, proj, slots)
             pts = np.zeros(draws.n_sims)
             for pid in starters:
@@ -165,7 +187,7 @@ def playoff_odds(league: League, book: Book, n_sims: int = DEFAULT_SIMS, seed: i
         draws = draw_players(book, {p for r in rosters.values() for p in r}, sim_weeks, n_sims,
                              seed)
     scores = team_scores(rosters, book, draws, sim_weeks, league.slots,
-                         league.unavailable_now)
+                         league.unavailable_now, locked_starters(league, book))
     return season_odds(league, scores)
 
 

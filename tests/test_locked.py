@@ -1,0 +1,80 @@
+"""Mid-week roster moves: a started player's points stay with the team that started him."""
+
+import pytest
+
+from ffproj.advisor.context import build_context
+from ffproj.advisor.sim import Evaluator
+from ffproj.advisor.waivers import drop_options, streaming, waivers
+from ffproj.simulate.engine import evaluate_trade, locked_starters
+from ffproj.simulate.live import lock_started
+from tests.test_advisor import directory, make_book, make_league, players_table
+
+A = ["a_qb", "a_rb1", "a_rb2", "a_wr1", "a_wr2", "a_te", "a_wr3"]
+
+
+@pytest.fixture
+def league():
+    lg = make_league(starters={"T0": A})
+    lg.live_points = {"a_qb": 1.0}  # a terrible game, and it's over
+    return lg
+
+
+@pytest.fixture
+def book(league):
+    b = make_book()
+    for df in b.values():
+        df.loc["a_qb", "team"] = "QQQ"
+    return lock_started(b, league, {"QQQ": 0})
+
+
+def context(league, book, statuses=None):
+    return build_context(league, "T0", book, players_table(), directory(statuses or {}),
+                         season=2026, n_sims=2000, seed=3)
+
+
+def test_dropping_a_finished_starter_does_not_undo_his_game(league, book):
+    ev = Evaluator(league, book, n_sims=2000)
+    roster = league.team("T0").player_ids
+    without = [p for p in roster if p != "a_qb"]
+    better_qb = [*without, "b_qb"]
+    for new in (without, better_qb):
+        assert ev.expected_points("T0", new, [3]) == ev.expected_points("T0", roster, [3])
+    assert ev.expected_points("T0", without, [4]) < ev.expected_points("T0", roster, [4])
+
+
+def test_the_advisor_never_drops_a_locked_starter(league, book):
+    ctx = context(league, book)
+    assert ctx.locked == {"a_qb": "T0"}
+    assert "a_qb" not in {o["player_id"] for o in drop_options(ctx)}
+    ev = Evaluator(league, ctx.book, n_sims=2000)
+    for w in waivers(ctx, ev):
+        assert (w["drop"] or {}).get("player_id") != "a_qb"
+    assert ctx.ros_points("a_qb") == pytest.approx(
+        sum(ctx.mean("a_qb", w) for w in ctx.weeks if w > 3))
+
+
+def test_a_trade_leaves_this_weeks_points_where_they_were(league, book):
+    """Trading him away for a better QB helps from next week on, not this week."""
+    league.regular_season_weeks, league.playoff_weeks = 3, []  # only this week is left
+    r = evaluate_trade(league, book, "T0", "T1", ["a_qb"], ["b_qb"], n_sims=2000)
+    assert r["team_a"]["ros_points_delta"] == pytest.approx(0, abs=1e-9)
+    assert r["team_b"]["ros_points_delta"] < 0  # gave up its QB; a_qb has already played
+
+
+def test_hurt_during_the_game_keeps_his_points(league, book):
+    ctx = context(league, book, {"a_qb": "IR"})
+    assert ctx.mean("a_qb", 3) == 1.0 and ctx.mean("a_qb", 4) is None
+
+
+def test_no_streaming_once_my_defense_has_played(league, book):
+    book[3].loc["a_te", "position"] = "DEF"
+    ctx = context(league, book)
+    ctx.players["a_te"].position = "DEF"
+    ctx.players["f_rb"].position = "DEF"
+    ctx.league.slots["DEF"] = 1
+    ctx.locked["a_te"] = "T0"
+    assert streaming(ctx, Evaluator(league, ctx.book, n_sims=500)) == []
+
+
+def test_nothing_is_locked_before_kickoff(league):
+    assert locked_starters(league, make_book()) == {} == locked_starters(league, {})
