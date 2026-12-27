@@ -13,7 +13,8 @@ def load_book(engine: Engine, season: int, weeks: list[int],
     with engine.connect() as conn:
         df = pd.read_sql(text(
             "select p.player_id, p.week, p.position, p.team, p.opponent, p.mean, p.quantiles, "
-            "p.injury, pl.name as player_name, g.wind from projections p "
+            "p.injury, pl.name as player_name, g.wind, "
+            "g.away_team = p.team as away from projections p "
             "left join players pl on pl.gsis_id = p.player_id "
             "left join games g on g.season = p.season and g.week = p.week "
             "and g.game_type = 'REG' and p.team in (g.home_team, g.away_team) "

@@ -26,7 +26,7 @@ from ffproj.ingest.nflverse import is_published, upcoming_season
 from ffproj.ingest.sleeper_players import load_directory
 from ffproj.ingest.weather import sync_wind
 from ffproj.models.draft import build_board
-from ffproj.models.predict import next_week
+from ffproj.models.predict import next_week, started_teams
 from ffproj.models.predict import run as run_predictions
 
 log = logging.getLogger(__name__)
@@ -74,7 +74,8 @@ def sync_other_sites(engine: Engine) -> int:
     this_week = games[(games["season"] == season) & (games["week"] == week)]
     if this_week["home_score"].notna().all():  # season over: week 18 is history now, too
         week += 1
-    return sync_market(engine, season, week, directory=load_directory())
+    return sync_market(engine, season, week, directory=load_directory(),
+                       started=started_teams(games, season, week))
 
 
 def main() -> None:

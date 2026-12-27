@@ -86,3 +86,37 @@ def test_app_moves_on_when_a_week_is_finished(db_engine):
     games([20, 17, 31, 10])  # season over
     assert svc.projection_status()[1] == [16]
     assert set(load_book(db_engine, 2026, [14], "ppr")[14].index) == {"p1"}  # still stored
+
+
+def test_a_projection_is_frozen_at_kickoff(db_engine):
+    save_projections(db_engine, _book(15.0), 2026, "v1", "ppr")
+    team = pd.read_sql("select team from projections", db_engine)["team"].iloc[0]
+    started = frozenset([team])
+    save_projections(db_engine, _book(9.0), 2026, "v2", "ppr", started)
+    book = load_book(db_engine, 2026, [14, 15])
+    assert set(book[14]["mean"]) == {15.0} and set(book[15]["mean"]) == {9.0}
+    # Hurt in the game, so no longer projected: what we said before it stays.
+    empty = {14: _book(9.0)[14].iloc[:0], 15: _book(8.0)[15]}
+    save_projections(db_engine, empty, 2026, "v2", "ppr", started)
+    book = load_book(db_engine, 2026, [14, 15])
+    assert set(book[14]["mean"]) == {15.0} and set(book[15]["mean"]) == {8.0}
+
+
+def test_a_team_never_projected_before_kickoff_still_gets_stored(db_engine):
+    book = _book(9.0)
+    save_projections(db_engine, book, 2026, "v1", "ppr", frozenset(book[14]["team"]))
+    assert set(load_book(db_engine, 2026, [14])[14]["mean"]) == {9.0}
+
+
+def test_started_teams_by_eastern_kickoff():
+    from datetime import UTC, datetime
+
+    from ffproj.models.predict import started_teams
+    games = pd.DataFrame({
+        "season": 2026, "week": 16, "game_type": "REG",
+        "game_date": ["2026-12-25", "2026-12-27", "2026-12-27", None],
+        "gametime": ["13:00", "13:00", "16:25", None], "home_team": ["CHI", "DET", "KC", "SF"],
+        "away_team": ["GB", "NYG", "LV", "LA"], "home_score": [21, None, None, None]})
+    at = datetime(2026, 12, 27, 18, 1, tzinfo=UTC)  # 1:01 PM in New York
+    assert started_teams(games, 2026, 16, at) == {"CHI", "GB", "DET", "NYG"}
+    assert started_teams(games, 2026, 17, at) == frozenset()

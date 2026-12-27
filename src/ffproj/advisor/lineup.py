@@ -6,6 +6,7 @@ from ffproj.simulate.engine import assign_slots
 from ffproj.simulate.league import SLOT_ELIGIBILITY
 
 RISKY = {"Questionable", "Doubtful"}
+MIN_GAIN = 0.25  # points: a smaller swap is a coin flip, not advice
 
 
 def opponent(ctx: AdvisorContext, week: int, team_id: str | None = None,
@@ -125,6 +126,8 @@ def start_sit(ctx: AdvisorContext, ev: Evaluator) -> dict:
                 outs.remove(o)
         flex = {s for s in ctx.league.slots if len(SLOT_ELIGIBILITY.get(s, ())) > 1}
         for p_in, (slot, p_out, _, _) in pair_swaps([(p, lk[p][0]) for p in ins], outs, flex):
+            if p_out in lk and proj[p_in] - proj[p_out] < MIN_GAIN:
+                continue
             lineup = [p_in if q == p_out else q for q in cur_ids] if p_out else cur_ids + [p_in]
             swaps.append({
                 "start": ctx.card(p_in, week),

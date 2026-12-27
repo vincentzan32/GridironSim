@@ -46,6 +46,15 @@ GAME_OVER = ("(home_score is not null or coalesce(game_date + coalesce(gametime,
              "+ interval '5 hours' < now() at time zone 'America/New_York', false))")
 
 
+# Whether a player_weeks row was an away game (null if the game isn't stored).
+AWAY = ("(select g.away_team = player_weeks.team from games g "
+        "where g.game_id = player_weeks.game_id)")
+
+
+def as_bool(value) -> bool | None:
+    return None if value is None or pd.isna(value) else bool(value)
+
+
 class UnknownTeam(LookupError):
     pass
 
@@ -243,6 +252,7 @@ class Service:
         return {
             "player_id": pid, "name": row.get("player_name"), "position": row["position"],
             "team": row.get("team"), "opponent": row.get("opponent"),
+            "away": as_bool(row.get("away")),
             "injury": row.get("injury") or None,
             "game": game_state(row.get("team"), left),
             "wind": None if pd.isna(wind := row.get("wind")) else round(float(wind)),
@@ -255,11 +265,12 @@ class Service:
         """Last n regular-season games, points in the scoring format."""
         with self.engine.connect() as conn:
             rows = conn.execute(text(
-                f"select season, week, opponent, {_points_sql(scoring)} from player_weeks "
+                f"select season, week, opponent, {_points_sql(scoring)}, {AWAY} from player_weeks "
                 "where player_id = :p and season_type = 'REG' "
                 "order by season desc, week desc limit :n"),
                 {"p": player_id, "n": n, "off": _catch_off(scoring)}).all()
-        return [{"season": r[0], "week": r[1], "opponent": r[2], "points": round(r[3], 2)}
+        return [{"season": r[0], "week": r[1], "opponent": r[2], "points": round(r[3], 2),
+                 "away": r[4]}
                 for r in reversed(rows)]
 
     def search(self, q: str, limit: int = 20, week: int | None = None,
@@ -336,7 +347,7 @@ class Service:
         fmt = scoring or DEFAULT_FORMAT
         with self.engine.connect() as conn:
             log = pd.read_sql(text(
-                f"select week, team, opponent, {_points_sql(scoring)} as points, "
+                f"select week, team, opponent, {AWAY} as away, {_points_sql(scoring)} as points, "
                 f"{', '.join(f'{sql} as {c}' for c, sql in STAT_LINE.items())} "
                 "from player_weeks where player_id = :p "
                 "and season = :s and season_type = 'REG' order by week"), conn,
@@ -592,17 +603,25 @@ STAT_LINE = {c: c for c in (
 )} | {"fg_made": _FG_MADE}
 
 # Projections for past weeks of a season (:s) in a format (:f, :off), one row per player-week.
-# Weeks before the site had this method come from the backtest; later ones are what it showed.
+# Weeks before the site had this method (BLENDED_SINCE) come from the backtest; later ones are
+# what it showed before kickoff.
+BLENDED_SINCE = "lgbm-20261226"
 PAST_PROJECTIONS = """
 select player_id, week, ours, low, high, sleeper, espn, up, down from (
     select coalesce(b.player_id, p.player_id) as player_id, coalesce(b.week, p.week) as week,
-           coalesce(b.mean, p.mean) as ours, coalesce(b.q10, p.q10) as low,
-           coalesce(b.q90, p.q90) as high
+           coalesce(p.now_mean, b.mean, p.mean) as ours, coalesce(p.now_q10, b.q10, p.q10) as low,
+           coalesce(p.now_q90, b.q90, p.q90) as high
     from (select * from backtest_projections where season = :s and scoring = :f) b
-    full join (select distinct on (player_id, week) player_id, week, mean,
-                      (quantiles->>'0.10')::float as q10, (quantiles->>'0.90')::float as q90
-               from projections where season = :s and scoring = :f
-               order by player_id, week, created_at desc) p using (player_id, week)
+    full join (select *, case when blended then mean end as now_mean,
+                      case when blended then q10 end as now_q10,
+                      case when blended then q90 end as now_q90
+               from (select distinct on (player_id, week) player_id, week, mean,
+                            (quantiles->>'0.10')::float as q10,
+                            (quantiles->>'0.90')::float as q90,
+                            model_version >= '{since}' as blended
+                     from projections where season = :s and scoring = :f
+                     order by player_id, week, created_at desc) latest
+    ) p using (player_id, week)
 ) o full join (
     select player_id, week,
            max({points}) filter (where source = 'sleeper') as sleeper,
@@ -619,7 +638,7 @@ def past_projections(conn, season: int, scoring: str, player_id: str | None = No
     up, down = ups_and_downs(extras)
     sql = PAST_PROJECTIONS.format(
         points=f"points - :off * coalesce(receptions, 0) + {projected_sql(extras)}",
-        up=projected_sql(up), down=projected_sql(down))
+        up=projected_sql(up), down=projected_sql(down), since=BLENDED_SINCE)
     d = pd.read_sql(text(sql + (" and player_id = :p" if player_id else "")), conn, params={
         "s": season, "f": base, "off": _catch_off(base),
         **({"p": player_id} if player_id else {})})

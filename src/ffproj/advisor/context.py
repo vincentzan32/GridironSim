@@ -95,6 +95,8 @@ class AdvisorContext:
             has = proj is not None and pid in proj.index
             d["proj"] = round(float(proj.at[pid, "mean"]), 2) if has else None
             d["opponent"] = (proj.at[pid, "opponent"] if has and "opponent" in proj else None)
+            away = proj.at[pid, "away"] if has and "away" in proj else None
+            d["away"] = None if away is None or pd.isna(away) else bool(away)
             if not has:
                 d["note"] = self.why_no_projection(pid, week)
         return d

@@ -2,7 +2,7 @@
 // surface rings on dots, hairline recessive grid, hover + keyboard tooltips on every mark.
 
 import type { GamePoints, Quantiles } from '../api'
-import { pct, pts, useWidth } from '../hooks'
+import { pct, pts, useWidth, versus } from '../hooks'
 import { TipRow, useTipHandlers } from './Tooltip'
 
 /** Clean tick values covering [min, max]. */
@@ -126,7 +126,7 @@ export function GamesChart({ games, width = 420, height = 180 }: { games: GamePo
 function Column({ g, cx, w, y, base, showLabel }: { g: GamePoints; cx: number; w: number; y: (v: number) => number; base: number; showLabel: boolean }) {
   const tip = useTipHandlers(
     <div>
-      <TipRow label={`${g.season} week ${g.week} vs ${g.opponent ?? '?'}`} value={`${pts(g.points)} pts`} />
+      <TipRow label={`${g.season} week ${g.week} ${versus(g)}`} value={`${pts(g.points)} pts`} />
     </div>,
   )
   const top = y(Math.max(0, g.points))
@@ -332,7 +332,7 @@ function WeekHit({ x, w, h, cx, label, tip }: { x: number; w: number; h: number;
 
 /** A season of one player: what he scored (columns) over what we said (dot on an 80% band). */
 export function ProjectionChart({ games, width, height = 210 }: {
-  games: { week: number; opponent: string | null; points: number; ours: number | null; low: number | null; high: number | null }[]
+  games: { week: number; opponent: string | null; away?: boolean | null; points: number; ours: number | null; low: number | null; high: number | null }[]
   width: number; height?: number
 }) {
   const pad = { l: 30, r: 8, t: 12, b: 24 }
@@ -361,7 +361,7 @@ export function ProjectionChart({ games, width, height = 210 }: {
             </>}
             <WeekHit x={cx - band / 2} w={band} h={height} cx={cx} label={`W${g.week}`}
               tip={<div>
-                <div className="mb-1 font-semibold">Week {g.week} vs {g.opponent ?? '?'}</div>
+                <div className="mb-1 font-semibold">Week {g.week} {versus(g)}</div>
                 <TipRow label="scored" value={pts(g.points)} />
                 {g.ours != null && <TipRow label="we projected" value={pts(g.ours)} />}
                 {g.low != null && g.high != null && <TipRow label="80% range" value={`${pts(g.low)} – ${pts(g.high)}`} />}

@@ -182,14 +182,21 @@ def match_players(market: pd.DataFrame, players: pd.DataFrame,
 
 
 def sync_market(engine: Engine, season: int, first_week: int, last_week: int = 18,
-                directory: pd.DataFrame | None = None, load: Callable = load_market) -> int:
+                directory: pd.DataFrame | None = None, load: Callable = load_market,
+                started: frozenset[str] = frozenset()) -> int:
     """Store both sites' projections: re-read the weeks still to play, and fill in finished
     weeks of this season and last that aren't stored yet. A stored finished week is never
-    touched again, so it stays what the sites said before kickoff. Returns rows written."""
+    touched again, nor are players on teams that have `started` their game in `first_week`,
+    so it stays what the sites said before kickoff. Returns rows written."""
     with engine.connect() as conn:
         players = pd.read_sql("select gsis_id, sleeper_id, espn_id from players", conn)
         have = {tuple(r) for r in conn.execute(text(
             "select distinct season, week from market_projections"))}
+        frozen = {(p, s) for p, s in conn.execute(text(
+            "select player_id, source from market_projections m where season = :s "
+            "and week = :w and (player_id = any(:t) or player_id in ("
+            "select player_id from projections p where p.season = :s and p.week = :w "
+            "and p.team = any(:t)))"), {"s": season, "w": first_week, "t": list(started)})}
     past = [w for w in range(1, first_week) if (season, w) not in have]
     old = [w for w in range(1, last_week + 1) if (season - 1, w) not in have]
     frames = [load(season, list(range(first_week, last_week + 1)), refresh=True),
@@ -197,6 +204,9 @@ def sync_market(engine: Engine, season: int, first_week: int, last_week: int = 1
     rows = pd.concat([f for f in frames if not f.empty] or [pd.DataFrame(columns=COLUMNS)],
                      ignore_index=True)
     rows = _with_stats(match_players(rows, players, directory))
+    now = (rows["season"] == season) & (rows["week"] == first_week)
+    rows = rows[~(now & pd.Series([k in frozen for k in zip(rows["player_id"], rows["source"],
+                                                            strict=True)], rows.index, bool))]
     n = upsert_df(engine, MarketProjection.__table__, rows,
                   ["player_id", "season", "week", "source"])
     add_missing_stats(engine, season, first_week, players, directory, load)
