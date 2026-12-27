@@ -147,7 +147,7 @@ test('matchups show both lineups and win chances that add up', async ({ page }) 
   await page.goto('/matchups')
   const game = page.getByTestId('matchup').first()
   await expect(game).toBeVisible({ timeout: 45_000 })
-  const shown = await game.getByText(/^\d+(\.\d+)?%$/).allTextContents()
+  const shown = await game.locator('h2 + p').allTextContents() // each team's win chance
   expect(shown).toHaveLength(2)
   expect(Math.abs(shown.reduce((s, t) => s + parseFloat(t), 0) - 100)).toBeLessThanOrEqual(1)
   expect(await game.getByRole('listitem').count()).toBeGreaterThan(5) // the first game's lineups are open

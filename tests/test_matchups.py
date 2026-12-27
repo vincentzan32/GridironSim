@@ -1,9 +1,10 @@
 """This week's head-to-head games."""
 
+import numpy as np
 import pytest
 
 from ffproj.simulate.live import lock_started
-from ffproj.simulate.matchups import pairings, week_matchups
+from ffproj.simulate.matchups import pairings, swing, week_matchups
 from tests.test_advisor import make_book, make_league
 
 A = ["a_qb", "a_rb1", "a_rb2", "a_wr1", "a_wr2", "a_te", "a_wr3"]
@@ -76,3 +77,22 @@ def test_two_week_rounds_carry_last_weeks_points():
     lg.actual_scores = {("T0", 2): 111.0}
     t = sides(week_matchups(lg, make_book()))
     assert t["T0"]["points"] == 111 and t["T0"]["projected"] > 111
+
+
+def test_a_players_swing_is_his_teams_chance_on_a_bad_and_a_good_day():
+    points = np.array([0.0, 10.0, 20.0, 30.0])
+    assert swing(points, np.array([0.0, 0.5, 1.0, 1.0])) == {
+        "bad": 0.0, "good": 1.0, "bad_points": 0.0, "good_points": 30.0}
+
+
+def test_only_players_still_to_play_swing_a_game():
+    lg = make_league(starters={"T0": A})
+    lg.live_points = {"a_qb": 10.0}
+    book = make_book()
+    for df in book.values():
+        df.loc["a_qb", "team"] = "QQQ"
+    side = sides(week_matchups(lg, lock_started(book, lg, {"QQQ": 0})))["T0"]
+    players = {p["player_id"]: p["swing"] for p in side["players"]}
+    assert players["a_qb"] is None
+    s = players["a_rb1"]
+    assert s["bad"] < side["win_prob"] < s["good"] and s["bad_points"] < s["good_points"]

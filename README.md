@@ -20,7 +20,8 @@ scoring.
   site ([numbers below](#compared-with-sleeper-and-espn)).
 - **Matchups:** this week's games in your league, side by side, with live points and each
   team's chance to win. Points already scored count, and players still on the field are
-  projected for the time left on the clock.
+  projected for the time left on the clock. It also lists the players who swing each game:
+  the win chance if they have a bad day or a good one.
 - **Player pages:** season stats and a game log, with what we, Sleeper and ESPN projected
   next to what the player scored.
 - **Accuracy page:** this season's error for all three sources, by position and by week.

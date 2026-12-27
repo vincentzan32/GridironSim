@@ -185,6 +185,14 @@ export interface MatchupPlayer {
   projected: number // expected final points
   points: number | null // so far, once the game has started
   left: number | null // share of the game still to play; null: not playing
+  swing?: Swing | null
+}
+
+export interface Swing {
+  bad: number // his team's win chance if he scores bad_points or fewer
+  good: number // ... if he scores good_points or more
+  bad_points: number
+  good_points: number
 }
 
 export interface MatchupSide {

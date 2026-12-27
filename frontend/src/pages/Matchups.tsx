@@ -66,6 +66,7 @@ function Game({ a, b, open }: { a: MatchupSide; b: MatchupSide; open: boolean })
         <span style={{ width: `${a.win_prob * 100}%`, background: 'var(--series-1)' }} />
         <span style={{ width: `${b.win_prob * 100}%`, background: 'var(--series-2)' }} />
       </div>
+      <Swings a={a} b={b} />
       <details className="mt-4" open={open}>
         <summary className="muted cursor-pointer text-sm font-medium">Lineups</summary>
         <ul className="mt-2 divide-y divide-[var(--grid)]">
@@ -79,6 +80,36 @@ function Game({ a, b, open }: { a: MatchupSide; b: MatchupSide; open: boolean })
         </ul>
       </details>
     </section>
+  )
+}
+
+const TOP_SWINGS = 4
+const MIN_SWING = 0.05 // less than this between a good and a bad day isn't worth showing
+
+/** The players left whose day matters most, as win chances for the team on the left. */
+function Swings({ a, b }: { a: MatchupSide; b: MatchupSide }) {
+  const all = [a, b].flatMap((side) => side.players.flatMap((p) => (p.swing ? [{ p, s: p.swing, right: side === b }] : [])))
+    .filter(({ s }) => s.good - s.bad >= MIN_SWING)
+    .sort((x, y) => (y.s.good - y.s.bad) - (x.s.good - x.s.bad)).slice(0, TOP_SWINGS)
+  if (!all.length) return null
+  return (
+    <div className="mt-5" data-testid="swings">
+      <h3 className="text-sm font-semibold">Who swings this game</h3>
+      <p className="muted mb-2 text-xs">{a.name}’s chance of winning if the player has a bad day or a good one.</p>
+      <ul className="grid gap-x-8 gap-y-2 sm:grid-cols-2">
+        {all.map(({ p, s, right }) => (
+          <li key={p.player_id} className="flex items-center gap-3 text-sm">
+            <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: right ? 'var(--series-2)' : 'var(--series-1)' }} aria-hidden />
+            <span className="min-w-0 flex-1 truncate font-medium">{p.name ?? p.player_id}<span className="sr-only"> ({right ? b.name : a.name})</span></span>
+            <span className="muted tabular text-xs whitespace-nowrap">
+              ≤{s.bad_points.toFixed(0)}: <strong className="text-[var(--text-primary)]">{pct(right ? 1 - s.bad : s.bad)}</strong>
+              <span className="mx-1.5">·</span>
+              {s.good_points.toFixed(0)}+: <strong className="text-[var(--text-primary)]">{pct(right ? 1 - s.good : s.good)}</strong>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 

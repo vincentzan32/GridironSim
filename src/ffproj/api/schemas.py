@@ -285,6 +285,15 @@ class PlayoffOdds(BaseModel):
     teams: list[TeamOdds]
 
 
+class Swing(BaseModel):
+    """A team's win chance if a player has a bad day (his lowest quarter of simulated scores)
+    or a good one (his highest quarter)."""
+    bad: float
+    good: float
+    bad_points: float              # a bad day is this many points or fewer
+    good_points: float             # a good one is this many or more
+
+
 class MatchupPlayer(BaseModel):
     slot: str
     player_id: str | None          # None: empty slot, or a player we can't match
@@ -296,6 +305,7 @@ class MatchupPlayer(BaseModel):
     projected: float               # expected final points
     points: float | None = None    # points so far, once the player's game has started
     left: float | None = None      # share of the game still to play; None = not playing
+    swing: Swing | None = None     # None once his game is over
 
 
 class MatchupSide(BaseModel):
