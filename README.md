@@ -17,6 +17,9 @@ scoring.
   averaging our own LightGBM model (trained on 2018–2025 NFL data) with Sleeper's and ESPN's
   projections, with a **calibrated range** for each. The average is more accurate than either
   site ([numbers below](#compared-with-sleeper-and-espn)).
+- **Matchups:** this week's games in your league, side by side, with live points and each
+  team's chance to win. Points already scored count, and players still on the field are
+  projected for the time left on the clock.
 - **Player pages:** season stats and a game log, with what we, Sleeper and ESPN projected
   next to what the player scored.
 - **Accuracy page:** this season's error for all three sources, by position and by week.
@@ -28,7 +31,7 @@ scoring.
   before vs. after a trade.
 - **Playoff and championship odds:** simulates the rest of the league's schedule and its
   playoff bracket 10,000 times, using real rosters, records and the league's tiebreaker.
-  Finished games count at their real scores, and once the playoffs start the page shows the
+  Points already scored this week count, and once the playoffs start the page shows the
   bracket.
 - **Advisor:** one page that tells a manager what to do this week: lineup swaps, waiver
   adds and K/DEF streams, IR stashes, and 2- and 3-way trade ideas with a drafted message
@@ -52,49 +55,52 @@ season's model is trained only on earlier seasons, and all sources are scored on
 
 | Season | Our model alone | Sleeper | ESPN | **Blend (what the app shows)** |
 |---|---|---|---|---|
-| 2023 | 7.578 | 7.602 | 7.563 | **7.508** |
-| 2024 | 7.533 | 7.502 | 7.447 | **7.425** |
-| 2025 | 7.484 | 7.443 | 7.472 | **7.402** |
-| 2026 to date | 7.484 | 7.382 | 7.421 | **7.353** |
+| 2023 | 7.555 | 7.602 | 7.563 | **7.505** |
+| 2024 | 7.517 | 7.502 | 7.447 | **7.421** |
+| 2025 | 7.456 | 7.443 | 7.472 | **7.399** |
+| 2026 to date | 7.458 | 7.382 | 7.421 | **7.347** |
 
 - **The blend beats both sites in all four seasons, by a small margin** (about 0.5% better
-  than Sleeper and 0.9% better than ESPN over 2025–26). The RMSE gaps are outside the 95%
+  than Sleeper and 1.0% better than ESPN over 2025–26). The RMSE gaps are outside the 95%
   interval. On MAE it clearly beats ESPN, but the gap to Sleeper is within noise.
-- **Our model alone doesn't beat them.** It roughly ties the sites and trails both in 2026.
+- **Our model alone doesn't beat them.** It roughly ties the sites, and trails both in 2026.
   The gain comes from averaging three forecasts whose errors differ, and two of those are
   the sites' own.
+- The features were chosen while looking at these seasons, so none of them is a pure test.
 - Full report: [`reports/benchmark.md`](reports/benchmark.md), from `scripts/benchmark.py`.
 
 ### Our model against simple baselines (held-out 2025 season)
 
-The model was trained on 2018–2023, tuned on 2024, and evaluated **once** on 2025.
+The model is trained on 2018–2023, tuned on 2024, and scored on 2025. The 2025 results were
+seen while later features (depth charts, draft position) were being chosen, so read them as
+slightly optimistic.
 
 | Position | Model MAE | Last-3 MAE | Season-avg MAE | Model RMSE | Best baseline RMSE | Model Spearman | Best baseline Spearman |
 |---|---|---|---|---|---|---|---|
-| **All** | **4.03** | 4.68 | 4.44 | **5.84** | 6.38 | **0.65** | 0.59 |
-| QB | **5.91** | 6.86 | 6.63 | **7.59** | 8.65 | **0.53** | 0.44 |
-| RB | **4.04** | 4.66 | 4.31 | **5.99** | 6.40 | **0.75** | 0.71 |
-| WR | **3.92** | 4.53 | 4.38 | **5.66** | 6.18 | **0.68** | 0.62 |
-| TE | **3.29** | 3.86 | 3.60 | **4.90** | 5.26 | **0.65** | 0.59 |
+| **All** | **4.00** | 4.68 | 4.44 | **5.79** | 6.38 | **0.66** | 0.59 |
+| QB | **5.79** | 6.86 | 6.63 | **7.40** | 8.65 | **0.55** | 0.44 |
+| RB | **3.98** | 4.66 | 4.31 | **5.93** | 6.40 | **0.76** | 0.71 |
+| WR | **3.91** | 4.53 | 4.38 | **5.64** | 6.18 | **0.68** | 0.61 |
+| TE | **3.28** | 3.85 | 3.59 | **4.88** | 5.25 | **0.65** | 0.59 |
 
 Kickers and team defenses have their own smaller model (same split, same baselines):
 
 | Position | Model MAE | Last-3 MAE | Season-avg MAE | Model RMSE | Best baseline RMSE | Model Spearman | Best baseline Spearman |
 |---|---|---|---|---|---|---|---|
-| K | **3.86** | 4.39 | 4.16 | **4.81** | 5.23 | **0.13** | 0.12 |
-| DEF | **4.71** | 5.40 | 5.10 | **5.94** | 6.55 | **0.28** | 0.08 |
+| K | **3.85** | 4.39 | 4.16 | **4.80** | 5.23 | **0.14** | 0.12 |
+| DEF | **4.72** | 5.40 | 5.10 | **5.94** | 6.55 | **0.28** | 0.08 |
 
 Points use the league's scoring (full PPR, interceptions −1, Sleeper's standard K and DEF
 scoring).
 
-- **MAE 9.2% and RMSE 8.4% better than the best baseline.** Among fantasy-relevant
-  players (roughly the startable pool each week), MAE is 9.2% better.
+- **MAE 9.9% and RMSE 9.2% better than the best baseline.** Among fantasy-relevant
+  players (roughly the startable pool each week), MAE is 9.6% better.
 - **K/DEF: MAE 7.4% better.** Week-to-week rankings are noisy for every method, but the
   model's Vegas and matchup features rank defenses far better than recent averages do.
 - **Spearman** is the rank correlation within position each week. It matters most for
   start/sit, which is a ranking problem.
-- **Uncertainty is calibrated:** the 80% interval contains 80.4% of actual 2025 outcomes,
-  and the 50% interval contains 51.1%.
+- **Uncertainty is calibrated:** the 80% interval contains 81.0% of actual 2025 outcomes,
+  and the 50% interval contains 51.5%.
 - MAE is reported for the median model and RMSE for the mean model, because each model
   minimizes that metric (explained below).
 
@@ -103,9 +109,9 @@ Every scoring format has its own model set, trained and tested the same way
 
 | Format | Model MAE | Best baseline MAE | Better by | 80% interval coverage |
 |---|---|---|---|---|
-| Full PPR | **5.79** | 6.38 | 9.2% | 80.4% |
-| Half PPR | **5.31** | 5.88 | 9.7% | 80.0% |
-| Standard | **4.90** | 5.50 | 10.9% | 79.2% |
+| Full PPR | **5.76** | 6.38 | 9.6% | 81.0% |
+| Half PPR | **5.28** | 5.88 | 10.3% | 80.1% |
+| Standard | **4.87** | 5.50 | 11.5% | 79.1% |
 
 Full report with plots: [`reports/backtest.md`](reports/backtest.md).
 
@@ -184,6 +190,10 @@ drift between training and serving, and a test checks this too. Features include
   averages. Less noisy than points actually scored, because touchdowns are lumpy
 - **role:** rank and share of expected points among the *available* teammates at the
   position, and how the likely starting QB has played
+- **depth chart and draft position:** where the team lists the player this week, his place once
+  absent teammates are skipped, and his average draft position before the season. They say
+  what a role is *meant* to be, which past stats can't when it has just changed: the likely
+  starting QB is now right 97% of the time in 2026, up from 89%
 - **injuries:** the player's own report and practice status, and the target and carry share
   left behind by teammates who are out
 
@@ -195,8 +205,8 @@ perturbation test covers these features ([context.py](src/ffproj/features/contex
 - **One global LightGBM model with position as a feature**, rather than four per-position
   models. It gets 4× the data, and signals like snap share and implied totals mean the same
   thing at every position. Per-position models were compared on 2023 and 2024: error was
-  a tie, and the global model ranked players better in both seasons (Spearman 0.368 vs 0.362
-  and 0.388 vs 0.382), so it was kept.
+  a tie, and the global model ranked players better in both seasons (Spearman 0.371 vs 0.368
+  and 0.388 vs 0.385), so it was kept.
 - **The mean is a blend:** 60% the average of four LightGBM models that differ only in their
   random seed, 40% a ridge regression per position. Trees find interactions but predict in
   steps and wobble with the seed; a linear model is smooth. Averaging them cancels part of
@@ -213,13 +223,15 @@ perturbation test covers these features ([context.py](src/ffproj/features/contex
   distribution per position. A boom-or-bust WR gets a wider band than a steady QB.
 - **Conformal calibration:** out of sample the raw quantiles were slightly too narrow (77%
   coverage for a nominal 80%). Each quantile is shifted by the q-th quantile of its
-  residuals on the 2024 validation season. 2025 coverage is 80.4%.
+  residuals on the 2024 validation season. 2025 coverage is 81.0%.
 
 ### Blend
 - **Equal weights** on our model, Sleeper and ESPN. With three similar forecasts there is
   little for fitted weights to gain, and equal ones can't overfit. The sites' projected stat
   lines are scored with the same rules as ours ([market.py](src/ffproj/ingest/market.py),
   [blend.py](src/ffproj/models/blend.py)).
+- **Our number is capped at 4 points from the sites' average.** Bigger gaps are mostly news
+  we missed, not insight. The cap helped a little in every season.
 - Averaging works because the errors partly cancel. Our model adds usage trends; the sites
   add news it can't see.
 
@@ -245,8 +257,15 @@ perturbation test covers these features ([context.py](src/ffproj/features/contex
   QB with two of his receivers, the simulated 80% range used to hold 67% of results; now it
   holds 76% ([`reports/correlation.md`](reports/correlation.md)). A player's own weeks showed
   no correlation, so they stay independent.
+- **Live games:** ESPN's public scoreboard gives the time left in each NFL game. A started
+  player counts for his points so far plus his projection for the time left, and his range
+  narrows with the square root of that time ([live.py](src/ffproj/simulate/live.py)). It's a
+  simple model: it doesn't know the score, who has the ball, or who left hurt.
 - **Lineups are chosen by projection, then scored by sampled outcomes.** Choosing the best
   lineup after seeing the outcomes would be hindsight and would inflate every team.
+- **Points already scored don't move.** Dropping or trading a player whose game has begun
+  changes nothing this week: he scores for the team that started him. Without that rule the
+  Advisor would "improve" a team by dropping a starter who had a bad Saturday.
 - **Trades use common random numbers:** before and after share the same player draws, so
   the difference reflects the roster change rather than simulation noise.
 - **Rest-of-season projections** use form "as of now" with each future week's opponent,
@@ -431,15 +450,17 @@ serverless function), **Neon** Postgres, and **GitHub Actions** for the refresh.
 - **Database (Neon):** load it once from a local database with
   `pg_dump --no-owner --no-acl ffproj | psql "<neon direct url>"`, then `alembic upgrade head`.
 - **Refresh:** [.github/workflows/refresh.yml](.github/workflows/refresh.yml) runs
-  `scripts/refresh.py` on Tuesdays at 12:00 UTC (after Monday Night Football) and on
-  Saturdays and Sundays at 10:00 UTC (after the final injury reports) against the
+  `scripts/refresh.py` on Tuesdays (after Monday Night Football), on Saturday and Sunday
+  mornings (after the final injury reports) and shortly before kickoff on Thursdays, Sundays
+  and Mondays, against the
   `PROD_DATABASE_URL` repository secret; it can also be run by hand from the Actions tab.
 - **Vercel environment variables:** `DATABASE_URL` (Neon's pooled URL), `LEAGUE_PLATFORM`,
   `LEAGUE_ID`, `MY_TEAM`, `GEMINI_API_KEY`, `SHARED_RATE_LIMITS=true`,
   `CLIENT_IP_HEADER=x-real-ip`, and `FFPROJ_DATA_DIR=/tmp/ffproj` (only `/tmp` is writable).
 
-Tradeoffs of serverless: the first request after a quiet spell waits a few seconds while an
-instance starts, and caches (projections, leagues, Advisor reports) are per instance. The
+Tradeoffs of serverless: after a quiet spell an instance takes a few seconds to start. For
+data that only changes at a refresh, Vercel's CDN hides that by answering from its last copy
+(up to about 3 hours old) while it fetches a new one; league pages still wait. And caches (projections, leagues, Advisor reports) are per instance. The
 [Dockerfile](Dockerfile) still builds a single long-running API server for hosts that run
 containers.
 
@@ -453,6 +474,10 @@ team, each judged by re-simulating the season, with a chat panel that explains t
 **Draft room:** advice for each pick, from simulating the rest of the draft.
 
 ![Draft room](docs/screenshots/draft.png)
+
+**Matchups:** live points and win chances for this week's games.
+
+![Matchups](docs/screenshots/matchups.png)
 
 ![Accuracy](docs/screenshots/accuracy.png)
 

@@ -32,7 +32,7 @@ export default function Matchups() {
         sub={!d ? 'Simulating this week’s games…' : <>
           {d.playoffs ? 'Playoff games. ' : ''}Win chances from 10,000 simulations of the lineups {guessed ? 'we expect' : 'as they’re set'}
           {d.has_live_points && ', counting points already scored'}.
-          {live && ' Updates by itself.'}
+          {live && d.has_live_points && ' Updates by itself.'}
         </>}
         actions={live && (
           <span className="flex items-center gap-2 rounded-full px-3 py-1 text-xs font-bold" style={{ background: 'var(--critical-soft)', color: 'var(--critical)' }}>
