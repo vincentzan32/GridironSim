@@ -93,7 +93,13 @@ class League:
 
     @property
     def trades_open(self) -> bool:
-        return self.trade_deadline is None or self.current_week <= self.trade_deadline
+        return not self.over and (self.trade_deadline is None
+                                  or self.current_week <= self.trade_deadline)
+
+    @property
+    def over(self) -> bool:
+        """The league's last game has been played."""
+        return self.current_week > max([self.regular_season_weeks, *self.playoff_weeks])
 
     @property
     def bracket_rounds(self) -> list[list[int]]:

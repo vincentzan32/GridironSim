@@ -235,6 +235,7 @@ def league_info(request: Request, league_key: str | None = LEAGUE_Q,
             "regular_season_weeks": league.regular_season_weeks,
             "playoff_teams": league.playoff_teams, "slots": league.slots, "teams": teams,
             "bench_slots": league.bench_slots, "trades_open": league.trades_open,
+            "season_over": league.over,
             "unmatched_players": unmatched, "notes": league.notes}
 
 
@@ -264,6 +265,7 @@ def playoff_odds(request: Request, n_sims: int = Query(sim.DEFAULT_SIMS, ge=500,
             "tiebreaker": league.tiebreaker, "n_sims": n_sims,
             "playoff_weeks": league.playoff_weeks, "median_game": league.median_game,
             "reseed": league.reseed, "current_week": league.current_week,
+            "season_over": league.over,
             "bracket": odds.attrs["bracket"],
             "teams": odds.replace({np.nan: None}).to_dict(orient="records")}
 
@@ -290,7 +292,7 @@ def league_matchups(request: Request, league_key: str | None = LEAGUE_Q,
                    "injury": None if row is None else row.get("injury") or None}
     left = svc.games_left(league.season, week)
     return {"league": league.name, "week": week, "games": games,
-            "playoffs": week > league.regular_season_weeks,
+            "playoffs": week > league.regular_season_weeks, "season_over": league.over,
             "live": any(0 < share < 1 for share in left.values()),
             "has_live_points": bool(league.live_points)}
 

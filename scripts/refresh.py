@@ -69,6 +69,9 @@ def sync_other_sites(engine: Engine) -> int:
     with engine.connect() as conn:
         games = pd.read_sql("select * from games", conn)
     season, week = next_week(games)
+    this_week = games[(games["season"] == season) & (games["week"] == week)]
+    if this_week["home_score"].notna().all():  # season over: week 18 is history now, too
+        week += 1
     return sync_market(engine, season, week, directory=load_directory())
 
 

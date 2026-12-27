@@ -204,7 +204,7 @@ def league_from_espn(espn, players: pd.DataFrame, season: int) -> tuple[League, 
     playoff_rounds = espn_playoff_rounds(s, periods)
     league = League(
         name=s.name, season=season,
-        current_week=to_week(espn.current_week),
+        current_week=espn_week(espn),
         regular_season_weeks=to_week(s.reg_season_count),
         playoff_teams=s.playoff_team_count, teams=teams, schedule=schedule, slots=slots,
         tiebreaker=tiebreak, unavailable_now=out_now,
@@ -223,10 +223,17 @@ def league_from_espn(espn, players: pd.DataFrame, season: int) -> tuple[League, 
     return league, unmatched
 
 
+def espn_week(espn) -> int:
+    """The NFL week in progress. espn_api's `current_week` stops at the league's last week,
+    so the final would never count as over; `scoringPeriodId` keeps going."""
+    return max(int(getattr(espn, "current_week", 0) or 0),
+               int(getattr(espn, "scoringPeriodId", 0) or 0))
+
+
 def espn_results(espn, periods: dict[int, list]) -> list[TeamWeek]:
     """Every team's score in each finished regular-season matchup (no lineups: ESPN only
     sends those one week at a time)."""
-    current = int(getattr(espn, "current_week", 0) or 0)
+    current = espn_week(espn)
     out = []
     for t in espn.teams:
         scores = getattr(t, "scores", None) or []
@@ -266,7 +273,7 @@ def espn_playoff_scores(espn, rounds: list[list[int]]) -> dict:
     a two-week round as one total; it goes on the round's first week (the simulator adds up
     a round's weeks, so the total is what counts) and the other weeks get 0.
     """
-    done_before = int(getattr(espn, "current_week", 0) or 0)  # NFL week in progress
+    done_before = espn_week(espn)
     reg = int(espn.settings.reg_season_count)
     out = {}
     for r, weeks in enumerate(rounds):
@@ -400,6 +407,24 @@ def sleeper_playoff_rounds(league: dict) -> list[list[int]]:
 def sleeper_playoff_weeks(league: dict) -> list[int]:
     """Every playoff week, in order."""
     return [w for r in sleeper_playoff_rounds(league) for w in r]
+
+
+def sleeper_week(state: dict, league: dict) -> int:
+    """The fantasy week a Sleeper league is in, from Sleeper's /state/nfl.
+
+    Sleeper starts counting weeks again in the NFL playoffs and the offseason, and moves on to
+    the next season while people still look at last season's league. A league whose season
+    is over is in the week after its last one, so all its games count as played.
+    """
+    reg_end = int((league.get("settings") or {}).get("playoff_week_start") or 15) - 1
+    over = max([reg_end, *sleeper_playoff_weeks(league)]) + 1
+    now, season = int(state.get("season") or 0), int(league.get("season") or 0)
+    phase = state.get("season_type") or "regular"
+    if now > season or (now == season and phase not in ("regular", "pre")):
+        return over
+    if now < season or phase == "pre":
+        return 1
+    return min(max(1, int(state.get("week") or 1)), over)
 
 
 def sleeper_id_lookup(players: pd.DataFrame, directory_gsis: dict[str, str] | None = None):
@@ -577,8 +602,7 @@ def fetch_sleeper(league_id: str, players: pd.DataFrame) -> tuple[League, list[d
         users = get(f"/league/{league_id}/users")
         state = get("/state/nfl")
         reg_end = int((league.get("settings") or {}).get("playoff_week_start") or 15) - 1
-        same_season = str(state.get("season")) == str(league.get("season"))
-        nfl_week = int(state.get("week") or 1) if same_season else reg_end + 1
+        nfl_week = sleeper_week(state, league)
         weeks = list(range(max(1, nfl_week), reg_end + 1))
         # Finished playoff rounds, and the one being played (for points so far).
         weeks += [w for w in sleeper_playoff_weeks(league) if w <= nfl_week]

@@ -313,3 +313,31 @@ def test_espn_results_cover_finished_regular_season_weeks():
         (1, "1", "2", 100.0), (1, "2", "1", 90.0)]
     a.schedule[0] = a  # ESPN lists a team as its own opponent in a bye week
     assert league_from_espn(espn, PLAYERS, 2026)[0].results[0].opponent is None
+
+
+@pytest.mark.parametrize("state,week", [
+    ({"season": "2026", "week": 16, "season_type": "regular"}, 16),
+    ({"season": "2026", "week": 18, "season_type": "regular"}, 18),  # the final was week 17
+    ({"season": "2026", "week": 1, "season_type": "post"}, 18),  # NFL playoffs count from 1
+    ({"season": "2027", "week": 0, "season_type": "off"}, 18),
+    ({"season": "2027", "week": 3, "season_type": "regular"}, 18),  # last year's league
+    ({"season": "2026", "week": 2, "season_type": "pre"}, 1),
+    ({"season": "2025", "week": 9, "season_type": "regular"}, 1),  # made for next season
+])
+def test_the_week_a_sleeper_league_is_in(state, week):
+    from ffproj.ingest.league import sleeper_week
+    lg = {"season": "2026", "settings": {"playoff_week_start": 15, "playoff_teams": 6}}
+    assert sleeper_week(state, lg) == week
+
+
+def test_an_espn_league_can_finish():
+    espn = _espn()
+    espn.settings.playoff_team_count, espn.settings.team_count = 2, 2
+    espn.teams[0].scores, espn.teams[1].scores = [100, 90, 80], [90, 95, 120]
+    espn.current_week = 3  # espn_api stops at the league's last week...
+    playing = league_from_espn(espn, PLAYERS, 2026)[0]
+    assert not playing.over and playing.actual_scores == {}
+    espn.scoringPeriodId = 4  # ...ESPN itself doesn't
+    done = league_from_espn(espn, PLAYERS, 2026)[0]
+    assert done.over and not done.trades_open
+    assert done.actual_scores == {("1", 3): 80.0, ("2", 3): 120.0}

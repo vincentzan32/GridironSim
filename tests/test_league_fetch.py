@@ -66,7 +66,8 @@ def test_playoff_week_reads_this_weeks_live_points(sleeper):
 
 def test_a_league_from_another_season_is_treated_as_finished(sleeper):
     sleeper["pages"] = _pages(league_season="2025", week=3)
-    assert lg.fetch_sleeper("5", PLAYERS)[0].current_week == 15
+    league = lg.fetch_sleeper("5", PLAYERS)[0]
+    assert league.over and league.actual_scores  # the final (week 15) counts at its real score
 
 
 def test_sleeper_problems_become_league_errors(sleeper, monkeypatch):

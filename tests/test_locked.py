@@ -78,3 +78,16 @@ def test_no_streaming_once_my_defense_has_played(league, book):
 
 def test_nothing_is_locked_before_kickoff(league):
     assert locked_starters(league, make_book()) == {} == locked_starters(league, {})
+
+
+def test_no_advice_once_the_season_is_over():
+    from ffproj.advisor.report import advise
+    lg = make_league()
+    lg.current_week = 1 + max([lg.regular_season_weeks, *lg.playoff_weeks])
+    lg.actual_scores = {(t.team_id, w): 100.0 + i for i, t in enumerate(lg.teams)
+                        for w in lg.playoff_weeks}
+    r = advise(build_context(lg, "T0", make_book(), players_table(), None, None, season=2026,
+                             n_sims=200, seed=0))
+    assert r["season_over"] and r["odds"]["champion_prob"] in (0, 1)
+    assert not (r["waivers"] or r["streaming"] or r["trades"]["two_team"]
+                or r["start_sit"]["alerts"])

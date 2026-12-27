@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type MatchupPlayer, type MatchupSide } from '../api'
-import { EmptyState, ErrorBox, Icon, InjuryTag, Loading, PageTitle, PositionBadge } from '../components/ui'
+import { EmptyState, ErrorBox, Icon, InjuryTag, Loading, PageTitle, PositionBadge, SeasonOver } from '../components/ui'
 import { pct, pts, useAsync } from '../hooks'
 import { useOwners } from '../owners'
 
@@ -28,8 +28,8 @@ export default function Matchups() {
   const guessed = games.some((g) => !g.a.lineup_set || !g.b.lineup_set)
   return (
     <div>
-      <PageTitle eyebrow={d?.league} title={d ? `Week ${d.week} matchups` : 'Matchups'}
-        sub={!d ? 'Simulating this week’s games…' : <>
+      <PageTitle eyebrow={d?.league} title={d && !d.season_over ? `Week ${d.week} matchups` : 'Matchups'}
+        sub={!d ? 'Simulating this week’s games…' : d.season_over ? undefined : <>
           {d.playoffs ? 'Playoff games. ' : ''}Win chances from 10,000 simulations of the lineups {guessed ? 'we expect' : 'as they’re set'}
           {d.has_live_points && ', counting points already scored'}.
           {live && d.has_live_points && ' Updates by itself.'}
@@ -41,7 +41,8 @@ export default function Matchups() {
         )} />
       {res.error && <ErrorBox error={res.error} />}
       {!d && !res.error && <Loading label="Simulating this week’s games…" rows={8} />}
-      {d && games.length === 0 && (
+      {d?.season_over && <SeasonOver />}
+      {d && !d.season_over && games.length === 0 && (
         <EmptyState icon={<Icon.trophy />} title="No games this week">Your league has no matchups in week {d.week}.</EmptyState>
       )}
       <div className="space-y-5">

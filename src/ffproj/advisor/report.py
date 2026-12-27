@@ -8,10 +8,12 @@ from ffproj.advisor.sim import Evaluator
 def advise(ctx: AdvisorContext, include_trades: bool = True) -> dict:
     ev = Evaluator(ctx.league, ctx.book, ctx.n_sims, ctx.seed)
     base = ev.odds()
-    me = ctx.me
     row = base.loc[ctx.team_id]
     league = ctx.league
     notes = list(league.notes)
+    if league.over:
+        # Nothing left to advise on. The app says so instead of showing the sections.
+        return {**_blank(ctx, row), "season_over": True, "notes": notes}
     if not league.trades_open:
         notes.append(f"The trade deadline (week {league.trade_deadline}) has passed, so the "
                      "platform won't process trades this season. Trade ideas are shown for "
@@ -24,16 +26,7 @@ def advise(ctx: AdvisorContext, include_trades: bool = True) -> dict:
     notes.append("Free agents may still be on waivers (claims process on the platform's "
                  "schedule).")
     return {
-        "team": {"team_id": me.team_id, "name": me.name, "owner": me.owner or me.name},
-        "season": ctx.season, "week": ctx.next_week, "weeks": ctx.weeks,
-        "n_sims": ctx.n_sims, "seed": ctx.seed,
-        "odds": {"playoff_prob": _f(row["playoff_prob"]),
-                 "champion_prob": _f(row["champion_prob"]),
-                 "sim_points": _f(row["sim_points"])},
-        "roster": {"active": len(ctx.active_roster()),
-                   "max_active": league.max_active,
-                   "open_spots": ctx.open_roster_spots(),
-                   "ir_slots": league.ir_slots, "open_ir_slots": ctx.open_ir_slots()},
+        **_blank(ctx, row),
         "start_sit": start_sit,
         "waivers": waivers.waivers(ctx, ev),
         "streaming": waivers.streaming(ctx, ev),
@@ -45,6 +38,30 @@ def advise(ctx: AdvisorContext, include_trades: bool = True) -> dict:
             "three_way": trades.three_way(ctx, ev) if include_trades else [],
         },
         "notes": notes,
+    }
+
+
+def _blank(ctx: AdvisorContext, row) -> dict:
+    """The report's header (team, week, odds, roster room), with no advice yet."""
+    me, league = ctx.me, ctx.league
+    return {
+        "team": {"team_id": me.team_id, "name": me.name, "owner": me.owner or me.name},
+        "season": ctx.season, "week": ctx.next_week, "weeks": ctx.weeks, "season_over": False,
+        "n_sims": ctx.n_sims, "seed": ctx.seed,
+        "odds": {"playoff_prob": _f(row["playoff_prob"]),
+                 "champion_prob": _f(row["champion_prob"]),
+                 "sim_points": _f(row["sim_points"])},
+        "roster": {"active": len(ctx.active_roster()),
+                   "max_active": league.max_active,
+                   "open_spots": ctx.open_roster_spots(),
+                   "ir_slots": league.ir_slots, "open_ir_slots": ctx.open_ir_slots()},
+        "start_sit": {"week": ctx.next_week, "opponent": None, "current": [], "best": [],
+                      "swaps": [], "projected_current": None, "projected_best": 0.0,
+                      "win_prob_current": None, "win_prob_best": None, "alerts": []},
+        "waivers": [], "streaming": [],
+        "ir": {"open_slots": ctx.open_ir_slots(), "move_to_ir": [], "stashes": []},
+        "trades": {"open": False, "deadline": league.trade_deadline, "two_team": [],
+                   "three_way": []},
     }
 
 
