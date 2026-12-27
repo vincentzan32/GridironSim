@@ -304,8 +304,17 @@ perturbation test covers these features ([context.py](src/ffproj/features/contex
   back's luck plus some of his own, and a defense's from the opposing QB's and back's (a
   Gaussian copula written as a regression, [noise.py](src/ffproj/simulate/noise.py)). For a
   QB with two of his receivers, the simulated 80% range used to hold 67% of results; now it
-  holds 77% ([`reports/correlation.md`](reports/correlation.md)). A player's own weeks showed
-  no correlation, so they stay independent.
+  holds 77% ([`reports/correlation.md`](reports/correlation.md)). A player's own weeks
+  are linked too, slightly (0.12): when we're wrong about a player, we tend to stay wrong.
+- **Do the odds come true?** One league crowns one champion a year, so
+  [season_check.py](scripts/season_check.py) replays made-up leagues through 2020–25: draft
+  them from what we'd have projected at the time, ask for the odds, then play the season out
+  with real results and one sensible pickup per team a week. The first run showed the odds
+  were too sure of themselves: managers patch their weak spots, so a projected edge fades.
+  About 70% of it is left next week and 40% nine weeks out, and the simulator now shrinks each
+  team's edge to match. The first version of that (keep half) was chosen on 2023–25 and also
+  won on 2020–22; the final curve was fitted on all six, so it has no clean test yet
+  ([`reports/season_odds.md`](reports/season_odds.md)).
 - **Projections are frozen at kickoff.** Refreshes run several times a week, some with games
   already played. A player hurt on Thursday is "Out" by Friday, and rewriting his projection
   would erase it from the record and flatter our accuracy numbers. So once a team kicks off,
@@ -454,11 +463,9 @@ an overall bucket shared by everyone ([ratelimit.py](src/ffproj/api/ratelimit.py
 - The three format models are trained independently, so the gap between a player's
   full-PPR and half-PPR projections is close to, but not exactly, half the player's expected
   catches.
-- The season simulation keeps today's rosters: it models neither future injuries nor the
-  players managers will pick up. Startable players appear in about 92% of games a week ahead
-  and 82% six weeks ahead. But replaying one league from weeks 3, 6, 9 and 12, simulated team
-  scores came out 4–10 points a week too low, not too high, because pickups added more than
-  injuries took away. Modeling injuries alone would have made that worse.
+- The season simulation doesn't model each pickup and injury, only their overall effect on the
+  gap between teams (see *Do the odds come true?*). Its team scores run a few points a week low,
+  about equally for everyone, so that hardly moves the odds.
 - Correlation is modeled for QBs and defenses only. Smaller links (the two QBs in a
   shootout, a kicker and his defense) are left out.
 - Kicker and defense points are computed from nflverse box scores and checked against

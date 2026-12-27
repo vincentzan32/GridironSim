@@ -13,8 +13,11 @@ great one. `distributions.at_quantiles` turns it into points.
 
 The weights come from regressing how far each QB and defense landed above or below its
 projection on the same for the players listed (scripts/correlation.py; reports/correlation.md).
-Receivers on one team turned out unrelated to each other, so they stay independent, as do a
-player's own weeks.
+Receivers on one team turned out unrelated to each other, so they stay independent.
+
+* A player's own weeks. When we're wrong about a player, we tend to stay wrong: his role has
+  changed, or he is better than we think. So a small part of his luck (LASTING) is the same in
+  every week. One week's range is unchanged; the range of his season total gets wider.
 """
 
 import zlib
@@ -26,6 +29,10 @@ import pandas as pd
 # {role: weight} by whose luck it is. "WR1" is the team's top-projected receiver that week.
 QB_WEIGHTS = {"WR1": 0.33, "WR2": 0.30, "WR3": 0.19, "TE1": 0.21, "RB1": 0.11}
 DEF_WEIGHTS = {"QB1": -0.38, "RB1": -0.22}  # the opposing offense
+
+# Correlation between one player's luck in any two weeks (scripts/season_check.py).
+LASTING = 0.12
+ALL_SEASON = 99  # the "week" that seeds a player's season-long luck
 
 # Tables for converting between uniform and normal numbers (scipy is too big for the API).
 _Z = np.linspace(-4.5, 4.5, 1801)
@@ -68,13 +75,14 @@ class Noise:
         self.book, self.n_sims, self.seed = book, n_sims, seed
         self._links: dict[int, dict] = {}
         self._u: dict[tuple[str, int], np.ndarray] = {}
+        self._season: dict[str, np.ndarray] = {}  # normal scale
 
     def __call__(self, player_id: str, week: int) -> np.ndarray:
         key = (player_id, week)
         if key not in self._u:
             if week not in self._links:
                 self._links[week] = links(self.book.get(week))
-            u = np.random.default_rng(player_seed(self.seed, player_id, week)).random(self.n_sims)
+            u = self._lasting(player_id, week)
             parents = self._links[week].get(player_id)
             if parents:
                 own = np.sqrt(1 - self._explained(parents, week))
@@ -84,6 +92,16 @@ class Noise:
                 u = np.interp(z, _Z, _PHI)
             self._u[key] = u
         return self._u[key]
+
+    def _lasting(self, player_id: str, week: int) -> np.ndarray:
+        """His luck this week: partly his season's (the same draw every week), mostly new."""
+        def z(w: int) -> np.ndarray:
+            rng = np.random.default_rng(player_seed(self.seed, player_id, w))
+            return np.interp(rng.random(self.n_sims), _PHI, _Z)
+        if player_id not in self._season:
+            self._season[player_id] = z(ALL_SEASON)
+        return np.interp(np.sqrt(LASTING) * self._season[player_id]
+                         + np.sqrt(1 - LASTING) * z(week), _Z, _PHI)
 
     def _explained(self, parents: dict[str, float], week: int) -> float:
         """Variance of the weighted sum of the parents' luck, so the total stays 1. Parents

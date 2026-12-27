@@ -237,6 +237,25 @@ def playoff_odds(league: League, book: Book, n_sims: int = DEFAULT_SIMS, seed: i
     return season_odds(league, scores)
 
 
+def edge_kept(weeks_ahead: np.ndarray) -> np.ndarray:
+    """How much of a team's projected edge over its league is left some weeks from now: about
+    70% next week, falling to 40% from nine weeks out. Managers patch their weak spots with
+    free agents and lose players to injury, so rosters drift back toward the average. Measured
+    by replaying made-up leagues through 2020-25 (scripts/season_check.py)."""
+    return np.where(weeks_ahead <= 0, 1.0, np.maximum(0.4, 0.73 - 0.04 * weeks_ahead))
+
+
+def drift(league: League, scores: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """Team scores with each team's edge in later weeks cut to what usually lasts. Only the
+    gap between averages shrinks: a team's good and bad weeks stay as wide as they were."""
+    if league.pickups_off or not league.sim_weeks:
+        return scores
+    kept = edge_kept(np.array(league.sim_weeks) - league.current_week)
+    means = {t: s.mean(axis=1) for t, s in scores.items()}
+    average = np.mean(list(means.values()), axis=0)
+    return {t: s - ((1 - kept) * (means[t] - average))[:, None] for t, s in scores.items()}
+
+
 def season_odds(league: League, scores: dict[str, np.ndarray]) -> pd.DataFrame:
     """Play out the season from simulated team scores: standings -> seeds -> bracket.
 
@@ -244,6 +263,7 @@ def season_odds(league: League, scores: dict[str, np.ndarray]) -> pd.DataFrame:
     callers comparing many roster scenarios (the advisor) can re-score only the teams a
     move changes and reuse every other team's scores.
     """
+    as_projected, scores = scores, drift(league, scores)
     weeks = league.remaining_weeks
     sim_weeks = league.sim_weeks
     n_sims = next(iter(scores.values())).shape[1]
@@ -322,7 +342,7 @@ def season_odds(league: League, scores: dict[str, np.ndarray]) -> pd.DataFrame:
             "expected_wins": float(wins[i].mean()),
             "expected_seed": float(seeds[i].mean()),
             # Every week still to play, fantasy playoffs included.
-            "ros_points_mean": float(scores[t].sum(axis=0).mean()),
+            "ros_points_mean": float(as_projected[t].sum(axis=0).mean()),
             "seed_dist": [float(np.mean(seeds[i] == s)) for s in range(1, n_t + 1)],
             "finals_prob": None if finals is None else float(np.mean((finals == i).any(axis=0))),
             "champion_prob": None if champ is None else float(np.mean(champ == i)),
