@@ -149,7 +149,7 @@ test('matchups show both lineups and win chances that add up', async ({ page }) 
   await expect(game).toBeVisible({ timeout: 45_000 })
   const shown = await game.locator('h2 + p').allTextContents() // each team's win chance
   expect(shown).toHaveLength(2)
-  expect(Math.abs(shown.reduce((s, t) => s + parseFloat(t), 0) - 100)).toBeLessThanOrEqual(1)
+  expect(Math.abs(shown.reduce((s, t) => s + parseFloat(t.replace(/[^\d.]/g, '')), 0) - 100)).toBeLessThanOrEqual(1)
   expect(await game.getByRole('listitem').count()).toBeGreaterThan(5) // the first game's lineups are open
   // The nine page links fit at the smallest width that shows them.
   await page.setViewportSize({ width: 1024, height: 768 })
@@ -201,19 +201,26 @@ test('a rate-limited request says how long to wait', async ({ page }) => {
   }))
   await page.goto('/playoffs')
   const alert = page.getByRole('alert')
-  await expect(alert).toContainText('Slow down')
+  await expect(alert).toContainText('Too many requests')
   await expect(alert).toContainText('Try again in 2 minutes.')
 })
 
-test('theme toggle switches between light and dark and persists', async ({ page }) => {
-  await page.goto('/')
-  const html = page.locator('html')
-  const before = await html.getAttribute('data-theme')
-  await page.getByRole('button', { name: /theme|light|dark/i }).click()
-  await expect(html).not.toHaveAttribute('data-theme', before ?? '')
-  const after = await html.getAttribute('data-theme')
-  await page.reload()
-  await expect(html).toHaveAttribute('data-theme', after ?? '')
+test('every page has its own title, and Tab shows an outline', async ({ page }) => {
+  for (const [path, title] of [['/player', 'Players'], ['/draft', 'Draft room'], ['/no-such-page', 'Page not found']]) {
+    await page.goto(path)
+    await expect(page).toHaveTitle(`${title} · GridironSim`)
+    await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible()
+  }
+  await page.goto('/player')
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  for (let i = 0; i < 12; i++) { // the header's links and buttons, then the search box
+    await page.keyboard.press('Tab')
+    const outline = await page.evaluate(() => {
+      const s = getComputedStyle(document.activeElement!)
+      return `${s.outlineStyle} ${s.outlineWidth}`
+    })
+    expect(outline).toBe('solid 2px')
+  }
 })
 
 test('unknown routes and players fail gracefully', async ({ page }) => {

@@ -4,12 +4,12 @@ import type { Sale } from '../auction'
 import { AuctionRoom } from '../components/AuctionRoom'
 import { MyTeam } from '../components/DraftTeam'
 import { slotLabel } from '../components/slots'
-import { EmptyState, ErrorBox, Icon, Loading, PageTitle, PositionBadge, Segmented, StatTile } from '../components/ui'
+import { EmptyState, ErrorBox, Icon, Loading, PageTitle, posColor, PositionBadge, Segmented, StatTile } from '../components/ui'
 import {
   botPick, nextPick, rng, rounds, SLOT_ELIGIBLE, standings, teamAt, totalPicks,
   type Advice, type DraftConfig, type DraftPlayer,
 } from '../draft'
-import { pct, useAsync } from '../hooks'
+import { pct, useAsync, useWidth } from '../hooks'
 import { useLeague } from '../league'
 import {
   configOf, fetchDraft, fetchPicks, hasTradedPicks, openDrafts, parseDraftLink, progressOf, type Progress, type SleeperDraft,
@@ -143,7 +143,7 @@ function Setup({ preset, leagueName, poolSize, season, myUserId, onStart, onFoll
   const tooMany = totalPicks(c) > poolSize
   const empty = rounds(c) === 0
   return (
-    <div className="card max-w-3xl p-5 sm:p-6">
+    <div className="card pad">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="font-semibold">Set up your draft</h2>
         <Segmented label="Draft type" options={MODES} value={mode} onChange={setMode} />
@@ -168,8 +168,8 @@ function Setup({ preset, leagueName, poolSize, season, myUserId, onStart, onFoll
       <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
         {SLOTS.map((s) => <Num key={s} label={slotLabel(s)} value={c.slots[s] ?? 0} min={0} max={5} onChange={(n) => setSlot(s, n)} />)}
       </div>
-      {tooMany && <p className="mt-4 text-sm" style={{ color: 'var(--critical)' }}>That’s {totalPicks(c)} picks, but the board has {poolSize} players. Use fewer teams or bench spots.</p>}
-      {auction && !empty && budget < rounds(c) && <p className="mt-4 text-sm" style={{ color: 'var(--critical)' }}>Each team needs at least $1 for each of its {rounds(c)} roster spots.</p>}
+      {tooMany && <p className="mt-4 text-sm" role="alert"><strong>Too many picks.</strong> That’s {totalPicks(c)} picks, but the board has {poolSize} players. Use fewer teams or bench spots.</p>}
+      {auction && !empty && budget < rounds(c) && <p className="mt-4 text-sm" role="alert"><strong>Budget too small.</strong> Each team needs at least $1 for each of its {rounds(c)} roster spots.</p>}
       <button className="btn mt-6" disabled={tooMany || empty || (auction && budget < rounds(c))}
         onClick={() => (auction ? onAuction(c, budget) : onStart(mode, c))}>{auction ? 'Start auction' : 'Start drafting'}</button>
     </div>
@@ -212,7 +212,7 @@ function Follow({ season, myUserId, onFollow }: {
     if (typeof c !== 'string') onFollow(d, c, await hasTradedPicks(d.draft_id))
   })
   return (
-    <section className="mt-5 rounded-xl p-4" style={{ background: 'var(--surface-2)' }} aria-label="Follow a Sleeper draft">
+    <section className="mt-5 rounded-xl p-4" style={{ background: 'var(--raised)' }} aria-label="Follow a Sleeper draft">
       <h3 className="text-sm font-semibold">Drafting on Sleeper?</h3>
       {draft ? (
         <div className="mt-3 flex flex-wrap items-end gap-3">
@@ -220,7 +220,7 @@ function Follow({ season, myUserId, onFollow }: {
             <span className="muted">· {draft.settings.teams} teams, {draft.settings.rounds} rounds</span></p>
           <Num label="You pick from spot" value={slot} min={1} max={draft.settings.teams ?? 1} onChange={setSlot} />
           <button className="btn" disabled={busy} onClick={() => start(draft)}>Follow draft</button>
-          <button className="input text-sm font-medium" onClick={() => setDraft(null)}>Back</button>
+          <button className="btn-quiet" onClick={() => setDraft(null)}>Back</button>
         </div>
       ) : <>
         <p className="muted mt-1 text-xs">Every pick fills in by itself. Sleeper’s mock drafts work too.</p>
@@ -229,10 +229,10 @@ function Follow({ season, myUserId, onFollow }: {
           <button className="btn" disabled={busy || !link.trim()}>{busy ? 'Looking…' : 'Find'}</button>
         </form>
         {mine.data?.map((d) => (
-          <button key={d.draft_id} className="input mt-2 mr-2 text-sm font-medium" disabled={busy} onClick={() => find(d.draft_id)}>{d.metadata?.name || 'Your draft'}</button>
+          <button key={d.draft_id} className="btn-quiet mt-2 mr-2" disabled={busy} onClick={() => find(d.draft_id)}>{d.metadata?.name || 'Your draft'}</button>
         ))}
       </>}
-      {error && <p className="mt-2 text-sm" role="alert" style={{ color: 'var(--critical)' }}>{error}</p>}
+      {error && <p className="mt-2 text-sm" role="alert"><strong>Error:</strong> {error}</p>}
     </section>
   )
 }
@@ -330,8 +330,8 @@ function Live({ board, draft, update }: { board: DraftBoard; draft: Saved; updat
 
   return (
     <div className="space-y-5">
-      <div className="card flex flex-wrap items-center gap-x-5 gap-y-3 px-5 py-4" data-testid="draft-status">
-        <div className="min-w-0 flex-1">
+      <div className="card flex flex-wrap items-center gap-x-5 gap-y-3 py-4 pad-x" data-testid="draft-status">
+        <div className="min-w-56 flex-1">
           <div className="eyebrow">{over ? 'Draft complete' : `Round ${Math.floor(n / c.teams) + 1} of ${rounds(c)} · pick ${n + 1}`}</div>
           <div className="mt-1 text-lg font-bold tracking-tight">
             {over ? 'Here’s how it turned out' : myTurn ? 'You’re on the clock' : `Team ${(onClock ?? 0) + 1} is picking`}
@@ -342,12 +342,12 @@ function Live({ board, draft, update }: { board: DraftBoard; draft: Saved; updat
               : follow.draft.status === 'paused' ? 'The draft is paused on Sleeper.' : 'Waiting for the draft to start on Sleeper.'}
             {follow.traded && ' Picks still to come are shown with their original team, even if traded.'}</div>}
         </div>
-        {!follow && <button className="input text-sm font-medium disabled:opacity-45" disabled={!canUndo} onClick={undo}>Undo</button>}
-        <button className="input text-sm font-medium" onClick={() => update(null)}>New draft</button>
+        {!follow && <button className="btn-quiet" disabled={!canUndo} onClick={undo}>Undo</button>}
+        <button className="btn-quiet" onClick={() => update(null)}>New draft</button>
       </div>
 
       {follow && Number(follow.draft.season) !== board.season && (
-        <p className="card px-5 py-4 text-sm" role="note">This is a {follow.draft.season} draft. <span className="muted">The points and ADP shown are for {board.season}.</span></p>
+        <p className="card pad text-sm" role="note">This is a {follow.draft.season} draft. <span className="muted">The points and ADP shown are for {board.season}.</span></p>
       )}
       {over && <Summary rosters={rosters} c={c} me={me} />}
       {myTurn && <AdvicePanel advice={advice} pool={byId} onPick={follow ? undefined : pick} />}
@@ -370,22 +370,22 @@ function AdvicePanel({ advice, pool, onPick }: {
   advice: Advice[] | undefined; pool: Map<string, DraftPlayer>; onPick?: (id: string) => void
 }) {
   return (
-    <section className="card p-5 sm:p-6" aria-label="Advice">
+    <section className="card pad" aria-label="Advice">
       <h2 className="font-semibold">Best picks for you</h2>
       <p className="muted mb-4 text-xs">Each option is tried in {ADVICE_SIMS} simulated finishes of this draft. “Cost” is the season points you give up compared with the top choice.</p>
       {!advice ? <div className="space-y-3" role="status" aria-label="Working out your best pick">
-        {[0, 1, 2].map((i) => <div key={i} className="skeleton h-14" />)}
+        {[0, 1, 2].map((i) => <div key={i} className="skeleton pulse h-14" />)}
       </div> : (
         <ol className="grid gap-3 md:grid-cols-3">
           {advice.slice(0, 3).map((a, i) => (
             <li key={a.player.player_id} className="flex flex-col rounded-xl p-4"
-              style={{ background: i === 0 ? 'var(--accent-soft)' : 'var(--surface-2)' }} data-testid="advice">
+              style={{ background: 'var(--raised)' }} data-testid="advice">
               <div className="flex items-center gap-2">
                 <PositionBadge pos={a.player.position} />
                 <span className="truncate font-semibold">{a.player.name}</span>
               </div>
               <div className="muted mt-2 mb-3 flex-1 space-y-0.5 text-xs">
-                <div>{i === 0 ? 'Top choice' : `Cost: ${a.cost < 0.5 ? 'about even' : `${a.cost.toFixed(0)} pts`}`}</div>
+                <div>{i === 0 ? <span className="font-bold" style={{ color: 'var(--accent)' }}>★ Top choice</span> : `Cost: ${a.cost < 0.5 ? 'about even' : `${a.cost.toFixed(0)} pts`}`}</div>
                 <div>{Math.round(a.player.points)} projected points · ADP {pool.get(a.player.player_id)?.adp.toFixed(1)}</div>
                 {a.nextTurn != null && <div>{pct(a.nextTurn)} chance to last until your next pick</div>}
               </div>
@@ -407,37 +407,37 @@ function Available({ players, taken, onPick, mine, onUnlisted }: {
   const list = players.filter((p) => !taken.has(p.player_id) && (pos === 'All' || p.position === pos) && clean(p.name).includes(clean(q)))
   return (
     <section className="card overflow-hidden" aria-label="Available players">
-      <div className="space-y-3 p-4">
+      <div className="space-y-3 pt-5 pb-4 pad-x">
         <input className="input w-full" placeholder="Find a player…" aria-label="Find a player" value={q} onChange={(e) => setQ(e.target.value)} />
-        <div className="overflow-x-auto"><Segmented label="Position" options={FILTERS} value={pos} onChange={setPos} /></div>
+        <div><Segmented label="Position" options={FILTERS} value={pos} onChange={setPos} /></div>
       </div>
-      <div className="max-h-[520px] overflow-auto">
-        <table className="data-table">
+      <div className="max-h-[520px] overflow-y-auto">
+        <table className="data-table edge">
           <thead><tr>
-            <th className="py-2.5 pr-2 pl-4">Player</th><th className="px-2 text-right">ADP</th>
-            <th className="px-2 text-right">Proj</th><th className="hidden px-2 text-right sm:table-cell" title="Points last season">Last yr</th><th className="pr-4 pl-2" />
+            <th className="py-2.5 pr-2">Player</th><th className="px-2 text-right">ADP</th>
+            <th className="px-2 text-right">Proj</th><th className="hidden px-2 text-right sm:table-cell" title="Points last season">Last yr</th><th className="pl-2"><span className="sr-only">Pick</span></th>
           </tr></thead>
           <tbody>
             {list.slice(0, 80).map((p) => (
               <tr key={p.player_id}>
-                <td className="max-w-44 py-2 pr-2 pl-4">
+                <td className="w-full max-w-0 py-2 pr-2">
                   <span className="flex items-center gap-2"><PositionBadge pos={p.position} />
                     <span className="min-w-0"><span className="block truncate font-medium">{p.name}</span>
-                      <span className="faint text-[11px]">{p.team ?? 'No team'}{p.age != null && ` · ${Math.floor(p.age)}`}</span></span></span>
+                      <span className="muted text-xs">{p.team ?? 'No team'}{p.age != null && ` · ${Math.floor(p.age)}`}</span></span></span>
                 </td>
                 <td className="muted tabular px-2 text-right">{p.adp.toFixed(1)}</td>
                 <td className="tabular px-2 text-right font-bold" title={`Likely range ${Math.round(p.low)}–${Math.round(p.high)}`}>{Math.round(p.points)}</td>
                 <td className="muted tabular hidden px-2 text-right sm:table-cell">{p.last_points == null ? '–' : Math.round(p.last_points)}</td>
-                <td className="py-1.5 pr-4 pl-2 text-right">
-                  {onPick && <button className="rounded-lg px-3 py-1.5 text-xs font-semibold" style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}
+                <td className="py-1.5 pl-2 text-right">
+                  {onPick && <button className="btn-quiet btn-sm"
                     aria-label={`${mine ? 'Draft' : 'Mark taken'} ${p.name}`} onClick={() => { onPick(p.player_id); setQ('') }}>{mine ? 'Draft' : 'Taken'}</button>}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
-        {!list.length && <p className="muted p-4 text-sm">No players match.</p>}
-        {!list.length && onUnlisted && <button className="input mx-4 mb-4 text-sm font-medium" onClick={() => { onUnlisted(); setQ('') }}>Enter as an unlisted player</button>}
+        {!list.length && <p className="muted py-4 text-sm pad-x">No players match.</p>}
+        {!list.length && onUnlisted && <button className="btn-quiet mx-5 mb-5 sm:mx-6" onClick={() => { onUnlisted(); setQ('') }}>Enter as an unlisted player</button>}
       </div>
     </section>
   )
@@ -457,8 +457,11 @@ function Summary({ rosters, c, me }: { rosters: DraftPlayer[][]; c: DraftConfig;
   )
 }
 
+const MIN_CELL = 84 // px a team's column needs for a name to be readable
+
 /** Every pick so far: rounds down, teams across. */
 function PickGrid({ picks, owners, byId, c, me }: { picks: string[]; owners?: number[]; byId: Map<string, DraftPlayer>; c: DraftConfig; me: number }) {
+  const [ref, width] = useWidth()
   if (!picks.length) return <EmptyState icon={<Icon.trophy />} title="No picks yet">The draft board fills in here.</EmptyState>
   const done = Math.ceil(picks.length / c.teams)
   const at = (round: number, team: number) => {
@@ -466,30 +469,54 @@ function PickGrid({ picks, owners, byId, c, me }: { picks: string[]; owners?: nu
     if (i >= picks.length) return undefined
     return { ...(byId.get(picks[i]) ?? unlisted(picks[i])), mine: (owners?.[i] ?? team) === me }
   }
+  type Pick = NonNullable<ReturnType<typeof at>>
+  const inside = (p: Pick, by?: string) => <>
+    <span className="line-clamp-2 font-semibold [overflow-wrap:anywhere]">{p.name}</span>
+    <span style={{ color: posColor(p.position) }}>{p.position}</span>{by && <span className="muted"> · {by}</span>}
+  </>
+  // The position is a thin left border; your own picks get a light outline.
+  const look = (p?: Pick) => ({
+    background: 'var(--raised)', borderLeft: `3px solid ${p ? posColor(p.position) : 'transparent'}`,
+    boxShadow: p?.mine ? 'inset 0 0 0 2px var(--text)' : undefined,
+  })
+  const cell = 'h-12 rounded-md px-1.5 py-1 align-top'
   return (
-    <section className="card overflow-hidden" aria-label="Draft board">
-      <h2 className="px-5 pt-5 pb-3 font-semibold">Draft board</h2>
-      <div className="overflow-x-auto px-3 pb-4">
-        <table className="w-full border-separate border-spacing-1 text-xs">
-          <thead><tr><th />{Array.from({ length: c.teams }, (_, t) => (
-            <th key={t} className="px-1 pb-1 font-semibold" style={{ color: t === me ? 'var(--accent)' : 'var(--text-tertiary)' }}>{t === me ? 'You' : `Team ${t + 1}`}</th>
-          ))}</tr></thead>
-          <tbody>
+    <section className="card pad" aria-label="Draft board">
+      <h2 className="mb-3 font-semibold">Draft board</h2>
+      <div ref={ref} className="text-xs">
+        {width > 0 && (width / c.teams >= MIN_CELL ? (
+          <table className="w-full table-fixed border-separate border-spacing-1">
+            <thead><tr><th className="w-6"><span className="sr-only">Round</span></th>{Array.from({ length: c.teams }, (_, t) => (
+              <th key={t} className={`px-1 pb-1 font-semibold ${t === me ? '' : 'muted'}`}>{t === me ? 'You' : `Team ${t + 1}`}</th>
+            ))}</tr></thead>
+            <tbody>
+              {Array.from({ length: done }, (_, r) => (
+                <tr key={r}>
+                  <td className="muted tabular pr-1 text-right">{r + 1}</td>
+                  {Array.from({ length: c.teams }, (_, t) => {
+                    const p = at(r, t)
+                    return <td key={t} className={cell} style={look(p)}>{p && inside(p)}</td>
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          // Too narrow for a column per team: each round's picks in order, wrapped.
+          <ol className="space-y-4">
             {Array.from({ length: done }, (_, r) => (
-              <tr key={r}>
-                <td className="faint tabular pr-1 text-right">{r + 1}</td>
-                {Array.from({ length: c.teams }, (_, t) => {
-                  const p = at(r, t)
-                  const key = p && FILTERS.some((f) => f === p.position) ? p.position.toLowerCase() : 'other'
-                  return <td key={t} className="h-11 min-w-24 rounded-lg px-2 py-1 align-top"
-                    style={p ? { background: `var(--pos-${key}-bg)`, outline: p.mine ? '2px solid var(--accent)' : undefined } : { background: 'var(--surface-2)' }}>
-                    {p && <><span className="line-clamp-2 font-semibold">{p.name}</span><span style={{ color: `var(--pos-${key}-fg)` }}>{p.position}</span></>}
-                  </td>
-                })}
-              </tr>
+              <li key={r}>
+                <h3 className="muted mb-1.5 font-semibold">Round {r + 1}</h3>
+                <ul className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-1.5">
+                  {Array.from({ length: c.teams }, (_, k) => (r % 2 === 0 ? k : c.teams - 1 - k)).map((t) => {
+                    const p = at(r, t)
+                    return p && <li key={t} className={cell} style={look(p)}>{inside(p, p.mine ? 'You' : `Team ${t + 1}`)}</li>
+                  })}
+                </ul>
+              </li>
             ))}
-          </tbody>
-        </table>
+          </ol>
+        ))}
       </div>
     </section>
   )

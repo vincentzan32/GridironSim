@@ -4,7 +4,8 @@ import calibration from '../calibration.json'
 import odds from '../odds.json'
 import { SourceLines } from '../components/charts'
 import { EmptyState, ErrorBox, Icon, Loading, PageTitle, PositionBadge, Segmented, StatTile } from '../components/ui'
-import { pct, useAsync } from '../hooks'
+import { pct, useAsync, usePhone } from '../hooks'
+import { fill } from '../tones'
 
 const SOURCES = ['ours', 'sleeper', 'espn'] as const
 const LABEL = { ours: 'GridironSim', sleeper: 'Sleeper', espn: 'ESPN' }
@@ -39,15 +40,16 @@ export default function Accuracy() {
 }
 
 function Results({ d, overall, k }: { d: AccuracyData; overall: SourceErrors; k: 'mae' | 'rmse' }) {
+  const phone = usePhone()
   return (
     <div className="space-y-5">
-      <div className="grid gap-4 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
         {SOURCES.map((s) => (
           <StatTile key={s} label={LABEL[s]} value={overall[s][k].toFixed(2)} sub={note(overall, s, k)} />
         ))}
         {d.in_range != null && <StatTile label="In our range" value={pct(d.in_range)} sub="of results (target: 80%)" />}
       </div>
-      <section className="card p-5 sm:p-6">
+      <section className="card pad">
         <h2 className="font-semibold">Week by week</h2>
         <p className="muted mb-3 text-xs">Average points off per player each week.</p>
         <SourceLines rows={d.by_week.map((w) => ({ week: w.week, ours: w.ours[k], sleeper: w.sleeper[k], espn: w.espn[k] }))}
@@ -59,24 +61,25 @@ function Results({ d, overall, k }: { d: AccuracyData; overall: SourceErrors; k:
         <OddsCalibration />
       </div>
       <section className="card overflow-hidden">
-        <h2 className="px-5 pt-5 pb-3 font-semibold sm:px-6">By position</h2>
-        <div className="overflow-x-auto">
-          <table className="data-table">
+        <div className="pt-5 pb-3 pad-x"><h2 className="font-semibold">By position</h2>
+          <p className="muted text-xs">The closest is in bold white.</p></div>
+        <div>
+          <table className="data-table edge">
             <thead><tr>
-              <th className="py-2.5 pr-2 pl-5 sm:pl-6">Position</th>
-              {SOURCES.map((s) => <th key={s} className="px-2 text-right">{LABEL[s]}</th>)}
-              <th className="py-2.5 pr-5 pl-2 text-right">Games</th>
+              <th className="py-2.5 pr-2">{phone ? 'Pos' : 'Position'}</th>
+              {SOURCES.map((s) => <th key={s} className="px-2 text-right">{s === 'ours' && phone ? 'Ours' : LABEL[s]}</th>)}
+              <th className="py-2.5 pl-2 text-right">Games</th>
             </tr></thead>
             <tbody>
               {d.by_position.map((r) => {
                 const best = Math.min(...SOURCES.map((s) => r[s][k]))
                 return (
                   <tr key={r.position}>
-                    <td className="py-2 pr-2 pl-5 sm:pl-6"><PositionBadge pos={r.position} /></td>
+                    <td className="py-2 pr-2"><PositionBadge pos={r.position} /></td>
                     {SOURCES.map((s) => (
-                      <td key={s} className="tabular px-2 text-right" style={r[s][k] === best ? { color: 'var(--good)', fontWeight: 700 } : undefined}>{r[s][k].toFixed(2)}</td>
+                      <td key={s} className="tabular px-2 text-right" style={r[s][k] === best ? { fontWeight: 700 } : { color: 'var(--muted)' }}>{r[s][k].toFixed(2)}</td>
                     ))}
-                    <td className="muted tabular py-2 pr-5 pl-2 text-right">{r.games}</td>
+                    <td className="muted tabular py-2 pl-2 text-right">{r.games}</td>
                   </tr>
                 )
               })}
@@ -84,8 +87,8 @@ function Results({ d, overall, k }: { d: AccuracyData; overall: SourceErrors; k:
           </table>
         </div>
       </section>
-      <section className="card muted space-y-2 p-5 text-sm sm:p-6">
-        <h2 className="font-semibold text-[var(--text-primary)]">How this works</h2>
+      <section className="card pad muted space-y-2 text-sm">
+        <h2 className="font-semibold text-[var(--text)]">How this works</h2>
         <p>Our projection is the average of our own model, Sleeper and ESPN. Each makes different mistakes, so some of them cancel out.</p>
         <p>Scored on {d.games.toLocaleString()} player-games that all three projected, for players averaging 8 or more projected points. Everyone is scored with the same rules.</p>
         <p>Weeks before this version went live are replayed by a model trained only on earlier seasons. The differences are small: weekly fantasy scoring is mostly luck.</p>
@@ -96,7 +99,7 @@ function Results({ d, overall, k }: { d: AccuracyData; overall: SourceErrors; k:
 
 function RightCalls({ right, calls, season }: { right: Record<(typeof SOURCES)[number], number>; calls: number; season: number }) {
   return (
-    <section className="card p-5 sm:p-6" data-testid="right-calls">
+    <section className="card pad" data-testid="right-calls">
       <h2 className="font-semibold">Close start/sit calls</h2>
       <p className="muted mb-4 text-xs">How often the player projected higher really scored more. A coin flip gets 50%.</p>
       <dl className="space-y-3">
@@ -107,7 +110,7 @@ function RightCalls({ right, calls, season }: { right: Record<(typeof SOURCES)[n
           </div>
         ))}
       </dl>
-      <p className="faint mt-4 text-xs">{calls.toLocaleString()} pairs in {season}: same position, same week, projections within 3 points.</p>
+      <p className="muted mt-4 text-xs">{calls.toLocaleString()} pairs in {season}: same position, same week, projections within 3 points.</p>
     </section>
   )
 }
@@ -136,7 +139,7 @@ function Calibration({ id, title, sub, note, bands }: {
   id: string; title: string; sub: string; note: string; bands: { band: string | number; said: number; did: number }[]
 }) {
   return (
-    <section className="card p-5 sm:p-6" data-testid={id}>
+    <section className="card pad" data-testid={id}>
       <h2 className="font-semibold">{title}</h2>
       <p className="muted mb-3 text-xs">{sub}</p>
       <table className="w-full text-sm">
@@ -145,16 +148,16 @@ function Calibration({ id, title, sub, note, bands }: {
           {bands.map((b) => (
             <tr key={b.band}>
               <td className="tabular py-0.5">{pct(b.said)}</td>
-              <td className="px-3"><div className="relative h-2 rounded-full" style={{ background: 'var(--surface-2)' }} aria-hidden>
-                <div className="h-2 rounded-full" style={{ width: `${b.did * 100}%`, background: 'var(--series-1)' }} />
-                <div className="absolute -top-0.5 h-3 w-0.5" style={{ left: `${b.said * 100}%`, background: 'var(--text-primary)' }} />
+              <td className="px-3"><div className="relative h-2 rounded-full" style={{ background: 'var(--raised)' }} aria-hidden>
+                <div className="h-2 rounded-full" style={{ width: `${b.did * 100}%`, background: fill('over', b.did) }} />
+                <div className="absolute -top-0.5 h-3 w-0.5" style={{ left: `${b.said * 100}%`, background: 'var(--text)' }} />
               </div></td>
               <td className="tabular py-0.5 text-right font-semibold">{pct(b.did)}</td>
             </tr>
           ))}
         </tbody>
       </table>
-      <p className="faint mt-3 text-xs">{note}</p>
+      <p className="muted mt-3 text-xs">{note}</p>
     </section>
   )
 }

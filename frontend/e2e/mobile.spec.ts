@@ -24,14 +24,27 @@ async function twoPlayers(page: Page): Promise<[string, string]> {
   return [rows[0].player_id, rows[1].player_id]
 }
 
-async function expectNoSidewaysScroll(page: Page, what: string) {
-  const { scroll, width } = await page.evaluate(() => ({
-    scroll: document.documentElement.scrollWidth, width: window.innerWidth,
-  }))
-  expect(scroll, `${what} is wider than the screen`).toBeLessThanOrEqual(width)
+/** Nothing scrolls or is cut off sideways, button labels take one line, and no text is tiny. */
+async function expectTidy(page: Page, what: string) {
+  const problems = await page.evaluate(() => {
+    const bad: string[] = []
+    const name = (e: Element) => `${e.tagName} "${(e.textContent ?? '').trim().slice(0, 40)}"`
+    if (document.documentElement.scrollWidth > window.innerWidth) bad.push('the page is wider than the screen')
+    for (const e of document.querySelectorAll<HTMLElement>('body *')) {
+      const s = getComputedStyle(e)
+      if (e.closest('.sr-only') || e.offsetWidth < 2) continue
+      if (s.overflowX !== 'visible' && s.textOverflow !== 'ellipsis' && e.scrollWidth > e.clientWidth + 1) bad.push(`too wide: ${name(e)}`)
+      const text = [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim())
+      if (text && !e.ariaHidden && parseFloat(s.fontSize) < 12) bad.push(`tiny text: ${name(e)}`)
+      if (text && parseFloat(s.fontSize) <= 13 && Number(s.fontWeight) < 500) bad.push(`thin text: ${name(e)}`)
+      if (e.tagName === 'BUTTON' && s.whiteSpace !== 'nowrap') bad.push(`button can wrap: ${name(e)}`)
+    }
+    return bad
+  })
+  expect(problems, what).toEqual([])
 }
 
-test('every page fits the screen: nothing scrolls sideways', async ({ page }) => {
+test('every page fits the screen: nothing scrolls sideways, and text is readable', async ({ page }) => {
   test.setTimeout(120_000)
   const [a, b] = await twoPlayers(page)
   const pages: [string, () => Promise<void>][] = [
@@ -52,7 +65,7 @@ test('every page fits the screen: nothing scrolls sideways', async ({ page }) =>
   for (const [path, ready] of pages) {
     await page.goto(path)
     await ready()
-    await expectNoSidewaysScroll(page, path)
+    await expectTidy(page, path)
   }
 })
 
