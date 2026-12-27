@@ -137,6 +137,7 @@ def world(tmp_path_factory):
         [{"player_id": "00-DET3", "season": s, "ppr": 9.0, "half": 9.5, "std": 11.0}
          for s in SEASONS]))
     mp.setattr(nflverse.nfl, "get_current_season", lambda: 2026)
+    mp.setattr(nflverse, "upcoming_season", lambda: 2026)
     mp.setattr(nflverse.nfl, "load_players", lambda: Polars(raw["players"]))
     def season_file(name, seasons):
         d = raw[name][raw[name]["season"].isin(seasons)].reset_index(drop=True)
@@ -315,6 +316,60 @@ def test_refresh_runs_every_step_and_survives_a_failing_one(trained, caplog):
     with trained.engine.begin() as conn:
         conn.execute(text("update player_weeks set x_points = null where season < 2026"))
     assert space["needs_backfill"](trained.engine)
+
+
+def test_refresh_before_a_season_starts(trained, monkeypatch):
+    """August 2027: a schedule and rosters exist, but no file that needs a game played."""
+    monkeypatch.setattr(nflverse, "upcoming_season", lambda: 2027)
+    raw = trained.raw
+    sched = raw["schedules"][raw["schedules"]["season"] == 2026].assign(
+        season=2027, home_score=None, away_score=None, spread_line=None, total_line=None)
+    sched["game_id"] = sched["game_id"].str.replace("2026", "2027")
+    rosters = raw["rosters_weekly"]
+    rosters = rosters[(rosters["season"] == 2026) & (rosters["week"] == 1)].assign(season=2027)
+
+    real = dict(nflverse._LOADERS)
+
+    def loader(name, seasons):
+        if seasons != [2027]:
+            return real[name](seasons)
+        if name == "schedules":
+            return Polars(sched)
+        raise (ValueError if name == "player_stats" else ConnectionError)("not there yet")
+    for name in real:
+        monkeypatch.setitem(nflverse._LOADERS, name, partial(loader, name))
+    monkeypatch.setattr(nflverse.nfl, "load_rosters", lambda seasons: Polars(
+        rosters.drop(columns=["week", "game_type"], errors="ignore")))
+    assert nflverse.is_published(2027)
+
+    before = len(table(trained, "player_weeks"))
+    for cut in (None, "00-GB3"):  # someone is cut between two runs
+        rosters = rosters[rosters["gsis_id"] != cut]
+        run_script(trained, "ingest", "--seasons", 2027, "--refresh-current")
+        got = table(trained, "roster_weeks").query("season == 2027")
+        assert set(got["week"]) == {1} and ("00-GB3" in set(got["player_id"])) == (cut is None)
+    assert len(table(trained, "player_weeks")) == before
+
+    tables = predict.load_tables(trained.engine)
+    leftover = (tables.games["season"] == 2026) & tables.games["home_score"].isna()
+    assert predict.next_week(tables.games[~leftover]) == (2027, 1)
+    book = predict.project_weeks(tables, 2027, [1, 2], predict.load_production_model("ppr")[0])
+    assert book[1].loc["00-DET3", "mean"] > book[1].loc["00-DET4", "mean"]
+    assert not book[2].empty
+
+    # Once week 1 is over, a missing file is a failure, not something to shrug off.
+    sched = sched.assign(home_score=20.0, away_score=17.0)
+    with pytest.raises((ValueError, ConnectionError)):
+        run_script(trained, "ingest", "--seasons", 2027, "--refresh-current")
+    monkeypatch.setattr(nflverse.nfl, "load_rosters", lambda seasons: 1 / 0)
+    sched = sched.iloc[:0]
+    assert not nflverse.is_published(2027)
+
+    # Back to where the other tests expect to be.
+    from sqlalchemy import text
+    with trained.engine.begin() as conn:
+        for name in ("roster_weeks", "games", "depth_charts"):
+            conn.execute(text(f"delete from {name} where season = 2027"))
 
 
 def test_draft_backtest_reports_the_edge_over_adp(trained, monkeypatch):

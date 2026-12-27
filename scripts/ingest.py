@@ -9,7 +9,6 @@ Usage:
 import argparse
 import logging
 
-import nflreadpy as nfl
 import pandas as pd
 from sqlalchemy import Engine, text
 
@@ -26,22 +25,24 @@ from ffproj.db.models import (
 from ffproj.db.session import get_engine
 from ffproj.db.upsert import upsert_df
 from ffproj.ingest import clean
-from ffproj.ingest.nflverse import load_dataset, load_players
+from ffproj.ingest.nflverse import (
+    load_dataset,
+    load_new_season,
+    load_players,
+    upcoming_season,
+)
 from ffproj.ingest.scoring import compare_to_nflverse
 from ffproj.ingest.sleeper_players import fill_sleeper_ids, load_directory
 
 log = logging.getLogger("ingest")
 
 
-def store_depth_charts(engine: Engine, games: pd.DataFrame, seasons: list[int],
-                       refresh: bool, refresh_current: bool) -> int:
+def store_depth_charts(engine: Engine, games: pd.DataFrame, seasons: list[int], load) -> int:
     """Replace each season's depth charts. (An upsert would leave players a team has since
     dropped on the charts of the weeks to come.)"""
     n = 0
     for season in seasons:
-        fresh = refresh or (refresh_current and season == nfl.get_current_season())
-        charts = clean.clean_depth_charts(load_dataset("depth_charts", [season], refresh=fresh),
-                                          games, season)
+        charts = clean.clean_depth_charts(load("depth_charts", [season]), games, season)
         if charts.empty:
             continue
         with engine.begin() as conn:
@@ -49,6 +50,13 @@ def store_depth_charts(engine: Engine, games: pd.DataFrame, seasons: list[int],
         n += upsert_df(engine, DepthChart.__table__, charts,
                        ["player_id", "season", "week", "team"])
     return n
+
+
+def first_week_over(schedule: pd.DataFrame, season: int) -> bool:
+    """Whether every week 1 game of `season` has a score. From then on every dataset must
+    exist, and a missing one is an error."""
+    week1 = schedule[(schedule["season"] == season) & (schedule["week"] == 1)]
+    return len(week1) > 0 and bool(week1["home_score"].notna().all())
 
 
 def with_sleeper_ids(players: pd.DataFrame, roster_weeks: pd.DataFrame) -> pd.DataFrame:
@@ -68,23 +76,25 @@ def with_sleeper_ids(players: pd.DataFrame, roster_weeks: pd.DataFrame) -> pd.Da
 
 def run(seasons: list[int], refresh: bool = False, refresh_current: bool = False) -> None:
     engine = get_engine()
-    current = nfl.get_current_season()
+    current = upcoming_season()
+    fresh = refresh or refresh_current
+    sched_raw = pd.concat([load_dataset("schedules", [s], refresh=fresh if s == current
+                                        else refresh) for s in seasons], ignore_index=True)
+    new = current in seasons and not first_week_over(sched_raw, current)
 
-    def load(name):
-        hist = [s for s in seasons if s != current]
-        cur = [s for s in seasons if s == current]
-        frames = [load_dataset(name, hist, refresh=refresh)]
-        if cur:
-            frames.append(load_dataset(name, cur, refresh=refresh or refresh_current))
-        return pd.concat([f for f in frames if not f.empty], ignore_index=True)
+    def load(name, seasons=seasons):
+        frames = [load_new_season(name, s, refresh=fresh) if new and s == current
+                  else load_dataset(name, [s], refresh=fresh if s == current else refresh)
+                  for s in seasons]
+        full = [f for f in frames if not f.empty]
+        return pd.concat(full, ignore_index=True) if full else frames[0]
 
     stats_raw = load("player_stats")
     rosters_raw = load("rosters_weekly")
     snaps_raw = load("snap_counts")
-    sched_raw = load("schedules")
     injuries_raw = load("injuries")
     opportunity_raw = load("ff_opportunity")
-    directory = load_players(refresh=refresh or refresh_current)
+    directory = load_players(refresh=fresh)
 
     # Stored points use the league's scoring (config.LEAGUE_SCORING).
     rules = get_settings().scoring
@@ -92,7 +102,9 @@ def run(seasons: list[int], refresh: bool = False, refresh_current: bool = False
     offense = clean.add_expected_points(clean.clean_player_weeks(stats_raw, rules),
                                         opportunity_raw)
     kickers = clean.clean_kicker_weeks(stats_raw, rules)
-    defenses = clean.clean_defense_weeks(stats_raw, games, rules)
+    # A game can have its score before its box score; it waits for that.
+    defenses = clean.clean_defense_weeks(
+        stats_raw, games[games["game_id"].isin(stats_raw["game_id"])], rules)
     # One table for every position; each row fills only its own position's stat columns.
     player_weeks = pd.concat([offense, kickers, defenses], ignore_index=True)
     roster_weeks = clean.clean_roster_weeks(rosters_raw)
@@ -113,12 +125,15 @@ def run(seasons: list[int], refresh: bool = False, refresh_current: bool = False
     upsert_df(engine, PlayerWeek.__table__, player_weeks,
               ["player_id", "season", "week", "season_type"])
     upsert_df(engine, SnapCount.__table__, snaps, ["player_id", "game_id"])
+    if current in seasons:  # start over, or players cut since the last run would stay
+        with engine.begin() as conn:
+            conn.execute(text("delete from roster_weeks where season = :s"), {"s": current})
     upsert_df(engine, RosterWeek.__table__, roster_weeks, ["player_id", "season", "week"])
 
     upsert_df(engine, InjuryReport.__table__, clean.clean_injuries(injuries_raw),
               ["player_id", "season", "week"])
 
-    charts = store_depth_charts(engine, games, seasons, refresh, refresh_current)
+    charts = store_depth_charts(engine, games, seasons, load)
 
     print("\n=== Ingest summary ===")
     print(player_weeks.groupby(["season", "position"]).size().unstack(fill_value=0))
@@ -138,7 +153,7 @@ def main() -> None:
     parser.add_argument("--refresh-current", action="store_true",
                         help="re-download only the in-progress season")
     args = parser.parse_args()
-    seasons = args.seasons or sorted(set(HISTORY_SEASONS) | {nfl.get_current_season()})
+    seasons = args.seasons or sorted(set(HISTORY_SEASONS) | {upcoming_season()})
     run(seasons, refresh=args.refresh, refresh_current=args.refresh_current)
 
 

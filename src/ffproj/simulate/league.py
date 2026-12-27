@@ -82,6 +82,7 @@ class League:
     # Which league this is ("sleeper:<id>", "espn:<id>", "demo") and the projection format
     # it uses ("ppr", "half", "std"; see config.SCORING_FORMATS).
     key: str = ""
+    platform_id: str = ""  # its id there: next season's league, once a Sleeper one is renewed
     scoring_format: str = "ppr"
 
     @property

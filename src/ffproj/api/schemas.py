@@ -128,6 +128,7 @@ class Accuracy(BaseModel):
 
 class DraftBoardPlayer(BaseModel):
     player_id: str
+    sleeper_id: str | None         # to follow a draft on Sleeper
     name: str
     position: str
     team: str | None

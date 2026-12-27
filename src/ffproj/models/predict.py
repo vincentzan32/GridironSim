@@ -162,21 +162,21 @@ def project_weeks(tables: Tables, season: int, weeks: list[int], model: Producti
     Every week uses form as of the first week in `weeks` (what we actually know today),
     combined with that week's opponent, Vegas line and bye.
     """
-    asof = (season, weeks[0])
-    book = {}
-    for w in weeks:
-        targets = inference_targets(season, w, tables.roster_weeks, tables.games,
-                                    tables.players, tables.injuries)
-        if targets.empty:
-            book[w] = pd.DataFrame(columns=["position", "mean"])
-            continue
-        feats = build_features(targets, tables.history_for(fmt), tables.games,
-                               tables.players, asof=asof, **tables.context(fmt))
-        preds = apply_market(model.predict(feats), feats, tables.market, season, w, fmt)
+    book = {w: pd.DataFrame(columns=["position", "mean"]) for w in weeks}
+    targets = pd.concat([inference_targets(season, w, tables.roster_weeks, tables.games,
+                                           tables.players, tables.injuries) for w in weeks],
+                        ignore_index=True)
+    if targets.empty:
+        return book
+    # All weeks in one go: the slow part, every player's form, is the same for each of them.
+    all_feats = build_features(targets, tables.history_for(fmt), tables.games, tables.players,
+                               asof=(season, weeks[0]), **tables.context(fmt))
+    for w, feats in all_feats.groupby("week"):
+        preds = apply_market(model.predict(feats), feats, tables.market, season, int(w), fmt)
         feats = feats.loc[preds.index]
         df = pd.concat([feats[["player_id", "player_name", "team", "opponent"]],
                         feats["position"].astype(str), preds], axis=1)
-        book[w] = df.set_index("player_id")
+        book[int(w)] = df.set_index("player_id")
     return book
 
 

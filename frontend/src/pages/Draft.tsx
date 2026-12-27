@@ -7,6 +7,9 @@ import {
 } from '../draft'
 import { pct, useAsync } from '../hooks'
 import { useLeague } from '../league'
+import {
+  configOf, fetchDraft, fetchPicks, hasTradedPicks, openDrafts, parseDraftLink, progressOf, type Progress, type SleeperDraft,
+} from '../sleeperDraft'
 
 const MODES = ['Mock draft', 'Real draft'] as const
 type Mode = (typeof MODES)[number]
@@ -15,8 +18,12 @@ const SLOT_LABEL: Record<string, string> = { WRRB_FLEX: 'RB/WR', REC_FLEX: 'WR/T
 const slotLabel = (s: string) => SLOT_LABEL[s] ?? s
 const STANDARD: DraftConfig = { teams: 12, mySlot: 1, slots: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, K: 1, DEF: 1 }, bench: 6 }
 const ADVICE_SIMS = 40
+const POLL_MS = 4000 // how often a followed draft is checked for new picks
 
-interface Saved { season: number; mode: Mode; config: DraftConfig; picks: string[]; seed: number }
+interface Saved extends Partial<Omit<Progress, 'picks'>> {
+  season: number; mode: Mode; config: DraftConfig; picks: string[]; seed: number
+  follow?: { draft: SleeperDraft; traded: boolean } // a draft on Sleeper that fills in the picks
+}
 
 const storageKey = (league: string) => `ffproj.draft.${league}`
 function load(key: string, season: number): Saved | null {
@@ -56,18 +63,20 @@ export default function Draft() {
     <>
       {title(intro)}
       <Room board={board.data} preset={configFor(league.data)} leagueName={league.data?.name}
-        storage={storageKey(`${lg.league?.key ?? 'site'}.${lg.scoring}`)} />
+        storage={storageKey(`${lg.league?.key ?? 'site'}.${lg.scoring}`)}
+        myUserId={lg.platform === 'sleeper' ? lg.owners?.teams.find((t) => t.team_id === lg.myTeamId)?.owner_id ?? undefined : undefined} />
     </>
   )
 }
 
-function Room({ board, preset, leagueName, storage }: {
-  board: DraftBoard; preset: DraftConfig; leagueName?: string; storage: string
+function Room({ board, preset, leagueName, storage, myUserId }: {
+  board: DraftBoard; preset: DraftConfig; leagueName?: string; storage: string; myUserId?: string
 }) {
   const [draft, setDraft] = useState<Saved | null>(() => load(storage, board.season))
   const update = (d: Saved | null) => { setDraft(d); store(storage, d) }
   if (!draft) {
-    return <Setup preset={preset} leagueName={leagueName} poolSize={board.players.length}
+    return <Setup preset={preset} leagueName={leagueName} poolSize={board.players.length} season={board.season} myUserId={myUserId}
+      onFollow={(draft, config, traded) => update({ season: board.season, mode: 'Real draft', config, picks: [], seed: Date.now() % 1e6, follow: { draft, traded } })}
       onStart={(mode, config) => update(advanceBots(board.players, { season: board.season, mode, config, picks: [], seed: Date.now() % 1e6 }))} />
   }
   return <Live key={draft.seed} board={board} draft={draft} update={update} />
@@ -93,19 +102,23 @@ function advanceBots(players: DraftBoardPlayer[], d: Saved): Saved {
   return { ...d, picks }
 }
 
-function rostersOf(picks: string[], byId: Map<string, DraftBoardPlayer>, c: DraftConfig): DraftPlayer[][] {
+function rostersOf(picks: string[], byId: Map<string, DraftPlayer>, c: DraftConfig, d: Partial<Progress> = {}): DraftPlayer[][] {
   const out: DraftPlayer[][] = Array.from({ length: c.teams }, () => [])
-  picks.forEach((id, n) => {
-    const p = byId.get(id)
-    if (p) out[teamAt(n, c.teams)].push(p)
-  })
+  const give = (id: string, team: number) => out[team]?.push(byId.get(id) ?? unlisted(id))
+  picks.forEach((id, n) => give(id, d.owners?.[n] ?? teamAt(n, c.teams)))
+  d.kept?.forEach((k) => give(k.id, k.team))
   return out
 }
 
+/** Someone drafted who isn't on our board: he takes a roster spot, and that's all we know. */
+const UNLISTED = 'unlisted-'
+const unlisted = (id: string): DraftPlayer => ({ player_id: id, name: 'Unlisted player', position: '?', team: null, adp: 999, points: 0 })
+
 // ---------------------------------------------------------------- setup
 
-function Setup({ preset, leagueName, poolSize, onStart }: {
-  preset: DraftConfig; leagueName?: string; poolSize: number; onStart: (m: Mode, c: DraftConfig) => void
+function Setup({ preset, leagueName, poolSize, season, myUserId, onStart, onFollow }: {
+  preset: DraftConfig; leagueName?: string; poolSize: number; season: number; myUserId?: string
+  onStart: (m: Mode, c: DraftConfig) => void; onFollow: (d: SleeperDraft, c: DraftConfig, traded: boolean) => void
 }) {
   const [mode, setMode] = useState<Mode>('Mock draft')
   const [c, setC] = useState(preset)
@@ -125,9 +138,10 @@ function Setup({ preset, leagueName, poolSize, onStart }: {
       <p className="muted mt-2 text-sm">
         {mode === 'Mock draft'
           ? 'The computer drafts for the other teams. You get advice on every pick.'
-          : 'Enter each pick as it happens in your real draft, and get advice when you’re up.'}
+          : 'Follow a draft on Sleeper, or enter each pick yourself, and get advice when you’re up.'}
         {leagueName && <> Settings start from {leagueName}.</>}
       </p>
+      {mode === 'Real draft' && <Follow season={season} myUserId={myUserId} onFollow={onFollow} />}
       <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3">
         <Num label="Teams" value={c.teams} min={2} max={20} onChange={(teams) => set({ teams })} />
         <Num label="Your draft spot" value={c.mySlot} min={1} max={c.teams} onChange={(mySlot) => set({ mySlot })} />
@@ -140,6 +154,67 @@ function Setup({ preset, leagueName, poolSize, onStart }: {
       {tooMany && <p className="mt-4 text-sm" style={{ color: 'var(--critical)' }}>That’s {totalPicks(c)} picks, but the board has {poolSize} players. Use fewer teams or bench spots.</p>}
       <button className="btn mt-6" disabled={tooMany || empty} onClick={() => onStart(mode, c)}>Start drafting</button>
     </div>
+  )
+}
+
+/** Pick a Sleeper draft to follow: one of yours, or any draft's link. */
+function Follow({ season, myUserId, onFollow }: {
+  season: number; myUserId?: string; onFollow: (d: SleeperDraft, c: DraftConfig, traded: boolean) => void
+}) {
+  // Only a shortcut to paste less, so it stays quiet if Sleeper doesn't answer.
+  const mine = useAsync(() => (myUserId ? openDrafts(myUserId, season).catch(() => []) : Promise.resolve([])), [myUserId, season])
+  const [link, setLink] = useState('')
+  const [draft, setDraft] = useState<SleeperDraft | null>(null)
+  const [slot, setSlot] = useState(1)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const attempt = async (work: () => Promise<void>) => {
+    setBusy(true)
+    setError('')
+    try {
+      await work()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Something went wrong.')
+    }
+    setBusy(false)
+  }
+  const find = (text: string) => attempt(async () => {
+    const id = parseDraftLink(text)
+    if (!id) throw new Error('Paste the link to a Sleeper draft: sleeper.com/draft/nfl/…')
+    const d = await fetchDraft(id)
+    if (!d) throw new Error('Sleeper has no draft with that ID.')
+    const c = configOf(d, 1)
+    if (typeof c === 'string') throw new Error(c)
+    setSlot((myUserId && d.draft_order?.[myUserId]) || 1)
+    setDraft(d)
+  })
+  const start = (d: SleeperDraft) => attempt(async () => {
+    const c = configOf(d, slot)
+    if (typeof c !== 'string') onFollow(d, c, await hasTradedPicks(d.draft_id))
+  })
+  return (
+    <section className="mt-5 rounded-xl p-4" style={{ background: 'var(--surface-2)' }} aria-label="Follow a Sleeper draft">
+      <h3 className="text-sm font-semibold">Drafting on Sleeper?</h3>
+      {draft ? (
+        <div className="mt-3 flex flex-wrap items-end gap-3">
+          <p className="min-w-40 flex-1 text-sm"><strong>{draft.metadata?.name || 'Sleeper draft'}</strong>{' '}
+            <span className="muted">· {draft.settings.teams} teams, {draft.settings.rounds} rounds</span></p>
+          <Num label="You pick from spot" value={slot} min={1} max={draft.settings.teams ?? 1} onChange={setSlot} />
+          <button className="btn" disabled={busy} onClick={() => start(draft)}>Follow draft</button>
+          <button className="input text-sm font-medium" onClick={() => setDraft(null)}>Back</button>
+        </div>
+      ) : <>
+        <p className="muted mt-1 text-xs">Every pick fills in by itself. Sleeper’s mock drafts work too.</p>
+        <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); find(link) }}>
+          <input className="input min-w-0 flex-1" placeholder="Paste the draft’s link" aria-label="Sleeper draft link" value={link} onChange={(e) => setLink(e.target.value)} />
+          <button className="btn" disabled={busy || !link.trim()}>{busy ? 'Looking…' : 'Find'}</button>
+        </form>
+        {mine.data?.map((d) => (
+          <button key={d.draft_id} className="input mt-2 mr-2 text-sm font-medium" disabled={busy} onClick={() => find(d.draft_id)}>{d.metadata?.name || 'Your draft'}</button>
+        ))}
+      </>}
+      {error && <p className="mt-2 text-sm" role="alert" style={{ color: 'var(--critical)' }}>{error}</p>}
+    </section>
   )
 }
 
@@ -172,20 +247,58 @@ function useAdvice(pool: DraftPlayer[], rosters: DraftPlayer[][], pick: number, 
   return on && result?.id === pick ? result.advice : undefined
 }
 
+/** Keep a followed draft up to date. Returns whether Sleeper has stopped answering. */
+function useFollow(draft: Saved, players: DraftBoardPlayer[], update: (d: Saved) => void) {
+  const [lost, setLost] = useState(false)
+  const latest = useRef({ draft, update })
+  useEffect(() => { latest.current = { draft, update } })
+  const id = draft.follow?.draft.draft_id
+  const live = !!id && (draft.follow?.draft.status !== 'complete' || !draft.owners) // a finished one is read once
+  useEffect(() => {
+    if (!id || !live) return
+    const ours = new Map(players.flatMap((p) => (p.sleeper_id ? [[p.sleeper_id, p] as const] : [])))
+    let stop = false
+    let timer: ReturnType<typeof setTimeout>
+    const check = async () => {
+      try {
+        // The status first: once it says "complete", the picks read after it are all of them.
+        const d = await fetchDraft(id)
+        const picks = await fetchPicks(id)
+        if (stop) return
+        setLost(false)
+        const { draft: old, update: save } = latest.current
+        if (d && old.follow) {
+          const now = progressOf(d, picks, ours)
+          const changed = now.picks.join() !== old.picks.join() || JSON.stringify(now.kept) !== JSON.stringify(old.kept ?? [])
+          if (changed || d.status !== old.follow.draft.status) save({ ...old, ...now, follow: { ...old.follow, draft: d } })
+        }
+      } catch {
+        if (!stop) setLost(true) // keep trying: a dropped connection usually comes back
+      }
+      if (!stop) timer = setTimeout(check, POLL_MS)
+    }
+    check()
+    return () => { stop = true; clearTimeout(timer) }
+  }, [id, live, players])
+  return lost
+}
+
 const FILTERS = ['All', 'QB', 'RB', 'WR', 'TE', 'K', 'DEF'] as const
 
 function Live({ board, draft, update }: { board: DraftBoard; draft: Saved; update: (d: Saved | null) => void }) {
   const { config: c, picks, mode } = draft
   const players = board.players
-  const byId = useMemo(() => new Map(players.map((p) => [p.player_id, p])), [players])
-  const rosters = useMemo(() => rostersOf(picks, byId, c), [picks, byId, c])
+  const lost = useFollow(draft, players, update)
+  const { follow, owners, kept, extra } = draft
+  const byId = useMemo(() => new Map<string, DraftPlayer>([...(extra ?? []), ...players].map((p) => [p.player_id, p])), [players, extra])
+  const rosters = useMemo(() => rostersOf(picks, byId, c, { owners, kept }), [picks, byId, c, owners, kept])
   const me = c.mySlot - 1
   const n = picks.length
   const over = n >= totalPicks(c)
   const onClock = over ? null : teamAt(n, c.teams)
   const myTurn = onClock === me
   const advice = useAdvice(players, rosters, n, c, myTurn)
-  const taken = useMemo(() => new Set(picks), [picks])
+  const taken = useMemo(() => new Set([...picks, ...(kept ?? []).map((k) => k.id)]), [picks, kept])
   const upNext = nextPick(n, me, c)
 
   const pick = (id: string) => update(advanceBots(players, { ...draft, picks: [...picks, id] }))
@@ -204,20 +317,28 @@ function Live({ board, draft, update }: { board: DraftBoard; draft: Saved; updat
           <div className="mt-1 text-lg font-bold tracking-tight">
             {over ? 'Here’s how it turned out' : myTurn ? 'You’re on the clock' : `Team ${(onClock ?? 0) + 1} is picking`}
           </div>
-          {!over && !myTurn && upNext != null && <div className="muted text-xs">You’re up in {upNext - n} pick{upNext - n === 1 ? '' : 's'}. Tap the player Team {(onClock ?? 0) + 1} takes.</div>}
+          {!over && !myTurn && upNext != null && <div className="muted text-xs">You’re up in {upNext - n} pick{upNext - n === 1 ? '' : 's'}.{!follow && ` Tap the player Team ${(onClock ?? 0) + 1} takes.`}</div>}
+          {follow && !over && <div className="muted mt-1 text-xs" role="status">{lost ? 'Sleeper isn’t answering. Trying again…'
+            : follow.draft.status === 'drafting' ? 'Following on Sleeper. Make your picks there.'
+              : follow.draft.status === 'paused' ? 'The draft is paused on Sleeper.' : 'Waiting for the draft to start on Sleeper.'}
+            {follow.traded && ' Picks still to come are shown with their original team, even if traded.'}</div>}
         </div>
-        <button className="input text-sm font-medium disabled:opacity-45" disabled={!canUndo} onClick={undo}>Undo</button>
+        {!follow && <button className="input text-sm font-medium disabled:opacity-45" disabled={!canUndo} onClick={undo}>Undo</button>}
         <button className="input text-sm font-medium" onClick={() => update(null)}>New draft</button>
       </div>
 
+      {follow && Number(follow.draft.season) !== board.season && (
+        <p className="card px-5 py-4 text-sm" role="note">This is a {follow.draft.season} draft. <span className="muted">The points and ADP shown are for {board.season}.</span></p>
+      )}
       {over && <Summary rosters={rosters} c={c} me={me} />}
-      {myTurn && <AdvicePanel advice={advice} pool={byId} onPick={pick} />}
+      {myTurn && <AdvicePanel advice={advice} pool={byId} onPick={follow ? undefined : pick} />}
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-5">
-        {!over && <div className="min-w-0 lg:col-span-3"><Available players={players} taken={taken} onPick={pick} mine={myTurn} /></div>}
+        {!over && <div className="min-w-0 lg:col-span-3"><Available players={players} taken={taken} onPick={follow ? undefined : pick} mine={myTurn}
+          onUnlisted={mode === 'Real draft' && !follow ? () => pick(`${UNLISTED}${n}`) : undefined} /></div>}
         <div className={over ? 'lg:col-span-5' : 'lg:col-span-2'}><MyTeam roster={rosters[me]} c={c} /></div>
       </div>
-      <PickGrid picks={picks} byId={byId} c={c} me={me} />
+      <PickGrid picks={picks} owners={owners} byId={byId} c={c} me={me} />
       <p className="muted text-xs">
         Projected season points come from average draft position: across past seasons, how many points the 5th running back
         drafted (say) went on to score. Until next season’s drafts start in the summer, the order is early and will move a lot.
@@ -227,7 +348,7 @@ function Live({ board, draft, update }: { board: DraftBoard; draft: Saved; updat
 }
 
 function AdvicePanel({ advice, pool, onPick }: {
-  advice: Advice[] | undefined; pool: Map<string, DraftBoardPlayer>; onPick: (id: string) => void
+  advice: Advice[] | undefined; pool: Map<string, DraftPlayer>; onPick?: (id: string) => void
 }) {
   return (
     <section className="card p-5 sm:p-6" aria-label="Advice">
@@ -249,7 +370,7 @@ function AdvicePanel({ advice, pool, onPick }: {
                 <div>{Math.round(a.player.points)} projected points · ADP {pool.get(a.player.player_id)?.adp.toFixed(1)}</div>
                 {a.nextTurn != null && <div>{pct(a.nextTurn)} chance to last until your next pick</div>}
               </div>
-              <button className="btn justify-center" onClick={() => onPick(a.player.player_id)}>Draft</button>
+              {onPick && <button className="btn justify-center" onClick={() => onPick(a.player.player_id)}>Draft</button>}
             </li>
           ))}
         </ol>
@@ -258,8 +379,8 @@ function AdvicePanel({ advice, pool, onPick }: {
   )
 }
 
-function Available({ players, taken, onPick, mine }: {
-  players: DraftBoardPlayer[]; taken: Set<string>; onPick: (id: string) => void; mine: boolean
+function Available({ players, taken, onPick, mine, onUnlisted }: {
+  players: DraftBoardPlayer[]; taken: Set<string>; onPick?: (id: string) => void; mine: boolean; onUnlisted?: () => void
 }) {
   const [pos, setPos] = useState<(typeof FILTERS)[number]>('All')
   const [q, setQ] = useState('')
@@ -289,14 +410,15 @@ function Available({ players, taken, onPick, mine }: {
                 <td className="tabular px-2 text-right font-bold" title={`Likely range ${Math.round(p.low)}–${Math.round(p.high)}`}>{Math.round(p.points)}</td>
                 <td className="muted tabular hidden px-2 text-right sm:table-cell">{p.last_points == null ? '–' : Math.round(p.last_points)}</td>
                 <td className="py-1.5 pr-4 pl-2 text-right">
-                  <button className="rounded-lg px-3 py-1.5 text-xs font-semibold" style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}
-                    aria-label={`${mine ? 'Draft' : 'Mark taken'} ${p.name}`} onClick={() => { onPick(p.player_id); setQ('') }}>{mine ? 'Draft' : 'Taken'}</button>
+                  {onPick && <button className="rounded-lg px-3 py-1.5 text-xs font-semibold" style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}
+                    aria-label={`${mine ? 'Draft' : 'Mark taken'} ${p.name}`} onClick={() => { onPick(p.player_id); setQ('') }}>{mine ? 'Draft' : 'Taken'}</button>}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
         {!list.length && <p className="muted p-4 text-sm">No players match.</p>}
+        {!list.length && onUnlisted && <button className="input mx-4 mb-4 text-sm font-medium" onClick={() => { onUnlisted(); setQ('') }}>Enter as an unlisted player</button>}
       </div>
     </section>
   )
@@ -344,12 +466,13 @@ function Summary({ rosters, c, me }: { rosters: DraftPlayer[][]; c: DraftConfig;
 }
 
 /** Every pick so far: rounds down, teams across. */
-function PickGrid({ picks, byId, c, me }: { picks: string[]; byId: Map<string, DraftBoardPlayer>; c: DraftConfig; me: number }) {
+function PickGrid({ picks, owners, byId, c, me }: { picks: string[]; owners?: number[]; byId: Map<string, DraftPlayer>; c: DraftConfig; me: number }) {
   if (!picks.length) return <EmptyState icon={<Icon.trophy />} title="No picks yet">The draft board fills in here.</EmptyState>
   const done = Math.ceil(picks.length / c.teams)
   const at = (round: number, team: number) => {
     const i = round * c.teams + (round % 2 === 0 ? team : c.teams - 1 - team)
-    return i < picks.length ? byId.get(picks[i]) : undefined
+    if (i >= picks.length) return undefined
+    return { ...(byId.get(picks[i]) ?? unlisted(picks[i])), mine: (owners?.[i] ?? team) === me }
   }
   return (
     <section className="card overflow-hidden" aria-label="Draft board">
@@ -365,9 +488,9 @@ function PickGrid({ picks, byId, c, me }: { picks: string[]; byId: Map<string, D
                 <td className="faint tabular pr-1 text-right">{r + 1}</td>
                 {Array.from({ length: c.teams }, (_, t) => {
                   const p = at(r, t)
-                  const key = p?.position.toLowerCase()
+                  const key = p && FILTERS.some((f) => f === p.position) ? p.position.toLowerCase() : 'other'
                   return <td key={t} className="h-11 min-w-24 rounded-lg px-2 py-1 align-top"
-                    style={p ? { background: `var(--pos-${key}-bg)`, outline: t === me ? '2px solid var(--accent)' : undefined } : { background: 'var(--surface-2)' }}>
+                    style={p ? { background: `var(--pos-${key}-bg)`, outline: p.mine ? '2px solid var(--accent)' : undefined } : { background: 'var(--surface-2)' }}>
                     {p && <><span className="line-clamp-2 font-semibold">{p.name}</span><span style={{ color: `var(--pos-${key}-fg)` }}>{p.position}</span></>}
                   </td>
                 })}

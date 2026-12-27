@@ -168,10 +168,10 @@ def player_stats(player_id: str, season: int | None = Query(None, ge=2018, le=21
 def accuracy(season: int | None = Query(None, ge=2018, le=2100),
              scoring: str | None = SCORING_Q, svc: Service = Depends(get_service)):
     """Our projections against Sleeper's and ESPN's, on the same games."""
-    current = svc.projection_status()[0]
-    if season is None and current is None:
-        raise HTTPException(503, "no projections stored yet")
-    return svc.accuracy(season or current, scoring)
+    season = season or svc.latest_played()
+    if season is None:
+        raise HTTPException(503, "no results stored yet")
+    return svc.accuracy(season, scoring)
 
 
 @router.get("/draft/board", response_model=schemas.DraftBoard, dependencies=EDGE)
