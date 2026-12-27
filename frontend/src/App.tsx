@@ -43,7 +43,7 @@ export default function App() {
       <header className="sticky top-0 z-40 border-b backdrop-blur-xl"
         style={{ borderColor: 'var(--border)', background: 'color-mix(in srgb, var(--page) 78%, transparent)' }}>
         <MenuBar>
-          <NavLink to="/" className="mr-3 flex shrink-0 items-center gap-2.5">
+          <NavLink to="/" aria-label="GridironSim home" className="mr-3 flex shrink-0 items-center gap-2.5">
             <Logo />
             <span className="hidden text-[15px] font-bold tracking-tight sm:inline">GridironSim</span>
           </NavLink>

@@ -27,7 +27,8 @@ scoring.
 - **Draft room:** a mock draft against computer teams, or a companion for your real draft.
   Each pick's advice comes from simulating the rest of the draft in your browser. The board
   is rebuilt from each new season's draft positions, so it carries on year after year.
-  Paste a Sleeper draft's link and every pick fills in by itself.
+  Paste a Sleeper draft's link and every pick fills in by itself. For auctions it prices
+  every player for your league and updates as the money in the room runs down.
 - **Start/sit:** the probability that player A outscores player B, from 10,000 simulated games,
   or up to five players ranked for one spot.
 - **Trade evaluator:** simulated rest-of-season points and playoff odds for both teams,
@@ -284,6 +285,11 @@ perturbation test covers these features ([context.py](src/ffproj/features/contex
 - **Following a Sleeper draft** happens in the browser too: Sleeper's draft data is public, so
   the page asks for new picks every 4 seconds. Only plain snake drafts are supported, and
   picks still to come are shown with their original team even if they were traded.
+- **Auction prices** (`frontend/src/auction.ts`) share out all the money in the room by value
+  over replacement, with $1 for each roster spot. The "going rate" gives the k-th player by
+  draft position the k-th highest price. On the 2025 and 2026 boards (10 teams, $200) it was
+  within $3 of ESPN's suggested prices on average, with a correlation of 0.97. What people
+  really paid isn't public, so that's the best check I have.
 - **Backtest** on the real draft positions of 2022–2026: against drafting the same seat by
   average draft position, +82 points a season in 8-team leagues (better in 4 of 5 seasons)
   and +63 in 12-team leagues (5 of 5). Opponents are simulated, five seasons is a small
@@ -475,7 +481,7 @@ under 95%:
 |---|---|---|
 | Unit | `pytest -m "not integration"` | Scoring on hand-checked examples, cleaning, the leakage test, per-format points and features, model routing, simulation determinism, league parsing, league keys and scoring-format detection, API with a fake service (league and format parameters, error statuses, Sleeper connect with a mocked API), projections stored per format, idempotent upserts, the advisor on a synthetic league (fixed seed, legal lineups and trades), chat with a fake LLM |
 | Integration | `pytest -m integration` | The real database, model files, Sleeper league and FastAPI app together: unique natural keys, every team playing each week is projected in every format, half PPR below full PPR for receivers and K/DEF equal across formats, sane quantiles, every endpoint on real data, every advisor recommendation legal on the real league, migrations up/down/up (on the test DB only) |
-| Frontend unit | `cd frontend && npm test` | Draft logic (legal picks, snake order, advice) and league settings |
+| Frontend unit | `cd frontend && npm test` | Draft logic (legal picks, snake order, advice), auction prices and league settings |
 | End-to-end | `cd frontend && npm run e2e` | A real browser (installed Edge via Playwright) through every page: filters, search, start/sit, trade, playoff odds, theme, the Advisor (cards, copy button, chat, busy message), and switching and connecting leagues (demo, Sleeper username and links, a private ESPN league; Sleeper and ESPN mocked). Fails on any console error |
 
 `pytest` runs the first two; integration tests skip when the app database has no
