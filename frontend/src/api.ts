@@ -380,7 +380,7 @@ export const api = {
   playerStats: (id: string, season?: number) =>
     request<PlayerStats>(`/players/${encodeURIComponent(id)}/stats${qs({ season, scoring: S() })}`),
   accuracy: (season?: number) => request<Accuracy>(`/accuracy${qs({ season, scoring: S() })}`),
-  draftBoard: () => request<DraftBoard>(`/draft/board${qs({ scoring: S() })}`),
+  draftBoard: (scoring = S()) => request<DraftBoard>(`/draft/board${qs({ scoring })}`),
   startSit: (a: string, b: string, week?: number) =>
     request<StartSit>(`/startsit${qs({ a, b, week, scoring: S() })}`),
   /** Three or more players for one spot, highest projection first. */

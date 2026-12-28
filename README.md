@@ -280,9 +280,12 @@ perturbation test covers these features ([context.py](src/ffproj/features/contex
 - **Projected season points come from draft position**, learned from how players drafted
   around the same spot really scored in earlier seasons. Adding players' own past stats was
   tested and didn't help.
-- **Advice is a Monte Carlo in a web worker**, so it costs the server nothing: for each
-  candidate, simulate the other teams' picks up to the end of the draft and compare the
-  final starting lineups.
+- **Advice plans your whole draft** (`frontend/src/draft.ts`, in a web worker, so it costs the
+  server nothing). For each player you could take, it works out what each position should
+  still offer at every later pick, from ADP and the exact snake gaps, and picks the player
+  whose plan ends best. There are no roster rules: a backup counts for as often as he would
+  start, so a second quarterback waits, and kickers go last because the same ones will still
+  be there. Settings come from your league; weights are in `frontend/src/draftConfig.json`.
 - **Following a Sleeper draft** happens in the browser too: Sleeper's draft data is public, so
   the page asks for new picks every 4 seconds. Only plain snake drafts are supported, and
   picks still to come are shown with their original team even if they were traded.
@@ -291,10 +294,12 @@ perturbation test covers these features ([context.py](src/ffproj/features/contex
   draft position the k-th highest price. On the 2025 and 2026 boards (10 teams, $200) it was
   within $3 of ESPN's suggested prices on average, with a correlation of 0.97. What people
   really paid isn't public, so that's the best check I have.
-- **Backtest** on the real draft positions of 2022–2026: against drafting the same seat by
-  average draft position, +82 points a season in 8-team leagues (better in 4 of 5 seasons)
-  and +63 in 12-team leagues (5 of 5). Opponents are simulated, five seasons is a small
-  sample, and 2026 is scored to date. Report: [`reports/draft.md`](reports/draft.md).
+- **Backtest** on real draft positions, scored by the best lineup each week, against drafting
+  the same seat by ADP. On the seasons used to choose the weights (2022–2024): +74 points a
+  season with 8 teams, +60 with 12. **On the held-out 2025 season it did not beat ADP:** +4 ± 48
+  with 8 teams, −102 ± 40 with 12. In 2026 so far it's level (+14 and +3). It beat the logic it
+  replaced in four of the five seasons, but not in 2025. Five seasons can't settle it, so
+  treat the advice as a guide. Report: [`reports/draft.md`](reports/draft.md).
 
 ### Simulation
 - **Sampling:** the 7 quantiles define a piecewise-linear inverse CDF, sampled with
