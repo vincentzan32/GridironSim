@@ -6,11 +6,11 @@ import { MyTeam } from '../components/DraftTeam'
 import { slotLabel } from '../components/slots'
 import { EmptyState, ErrorBox, Icon, Loading, PageTitle, posColor, PositionBadge, Segmented, StatTile } from '../components/ui'
 import {
-  botPick, nextPick, rng, rounds, SLOT_ELIGIBLE, standings, teamAt, totalPicks,
+  botPick, DEFAULTS, nextPick, rng, rounds, SLOT_ELIGIBLE, standings, teamAt, totalPicks,
   type Advice, type DraftConfig, type DraftPlayer,
 } from '../draft'
 import { pct, useAsync, useWidth } from '../hooks'
-import { useLeague } from '../league'
+import { scoringLabel, useLeague } from '../league'
 import {
   configOf, fetchDraft, fetchPicks, hasTradedPicks, openDrafts, parseDraftLink, progressOf, type Progress, type SleeperDraft,
 } from '../sleeperDraft'
@@ -18,8 +18,7 @@ import {
 const MODES = ['Mock draft', 'Real draft', 'Auction'] as const
 type Mode = (typeof MODES)[number]
 const SLOTS = Object.keys(SLOT_ELIGIBLE)
-const STANDARD: DraftConfig = { teams: 12, mySlot: 1, slots: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, K: 1, DEF: 1 }, bench: 6 }
-const ADVICE_SIMS = 40
+const FORMATS = ['ppr', 'half', 'std']
 const POLL_MS = 4000 // how often a followed draft is checked for new picks
 
 interface Saved extends Partial<Omit<Progress, 'picks'>> {
@@ -47,15 +46,25 @@ function store(key: string, d: Saved | null) {
 }
 
 /** Your league's shape as draft settings. */
+/** A draft's settings come from the connected league; without one, from draftConfig.json. */
 function configFor(lg: LeagueInfo | undefined): DraftConfig {
-  if (!lg) return STANDARD
+  if (!lg) return { ...DEFAULTS, mySlot: 1 }
   const slots = Object.fromEntries(Object.entries(lg.slots).filter(([s, n]) => SLOT_ELIGIBLE[s] && n > 0))
-  return { teams: lg.teams.length, mySlot: 1, slots, bench: lg.bench_slots ?? STANDARD.bench }
+  return { teams: lg.teams.length, mySlot: 1, slots, bench: lg.bench_slots ?? DEFAULTS.bench }
 }
 
 export default function Draft() {
   const lg = useLeague()
-  const board = useAsync(() => api.draftBoard(), [])
+  // Scoring follows the league until you pick another one here; the choice survives a reload.
+  const scoringKey = `ffproj.draftScoring.${lg.league?.key ?? 'site'}`
+  const [picked, setPicked] = useState(() => localStorage.getItem(scoringKey))
+  const scoring = picked ?? lg.scoring
+  const pickScoring = (s: string) => {
+    if (s === lg.scoring) localStorage.removeItem(scoringKey)
+    else localStorage.setItem(scoringKey, s)
+    setPicked(s === lg.scoring ? null : s)
+  }
+  const board = useAsync(() => api.draftBoard(scoring), [scoring])
   // The league only prefills the settings, so a failure to load it isn't an error here.
   const league = useAsync(() => api.league().catch(() => undefined), [])
   const title = (sub: string) => <PageTitle eyebrow={board.data ? `${board.data.season} season` : undefined} title="Draft room" sub={sub} />
@@ -66,19 +75,22 @@ export default function Draft() {
     <>
       {title(intro)}
       <Room board={board.data} preset={configFor(league.data)} leagueName={league.data?.name}
-        storage={storageKey(`${lg.league?.key ?? 'site'}.${lg.scoring}`)}
+        storage={storageKey(`${lg.league?.key ?? 'site'}.${scoring}`)}
+        scoring={{ value: scoring, options: [...new Set([lg.scoring, ...FORMATS])], loading: board.loading, onChange: pickScoring }}
         myUserId={lg.platform === 'sleeper' ? lg.owners?.teams.find((t) => t.team_id === lg.myTeamId)?.owner_id ?? undefined : undefined} />
     </>
   )
 }
 
-function Room({ board, preset, leagueName, storage, myUserId }: {
-  board: DraftBoard; preset: DraftConfig; leagueName?: string; storage: string; myUserId?: string
+interface ScoringChoice { value: string; options: string[]; loading: boolean; onChange: (s: string) => void }
+
+function Room({ board, preset, leagueName, storage, scoring, myUserId }: {
+  scoring: ScoringChoice; board: DraftBoard; preset: DraftConfig; leagueName?: string; storage: string; myUserId?: string
 }) {
   const [draft, setDraft] = useState<Saved | null>(() => load(storage, board.season))
   const update = (d: Saved | null) => { setDraft(d); store(storage, d) }
   if (!draft) {
-    return <Setup preset={preset} leagueName={leagueName} poolSize={board.players.length} season={board.season} myUserId={myUserId}
+    return <Setup scoring={scoring} preset={preset} leagueName={leagueName} poolSize={board.players.length} season={board.season} myUserId={myUserId}
       onFollow={(draft, config, traded) => update({ season: board.season, mode: 'Real draft', config, picks: [], seed: Date.now() % 1e6, follow: { draft, traded } })}
       onAuction={(config, budget) => update({ season: board.season, mode: 'Auction', config, picks: [], seed: Date.now() % 1e6, auction: { budget, sales: [] } })}
       onStart={(mode, config) => update(advanceBots(board.players, { season: board.season, mode, config, picks: [], seed: Date.now() % 1e6 }))} />
@@ -125,8 +137,8 @@ const unlisted = (id: string): DraftPlayer => ({ player_id: id, name: 'Unlisted 
 
 // ---------------------------------------------------------------- setup
 
-function Setup({ preset, leagueName, poolSize, season, myUserId, onStart, onFollow, onAuction }: {
-  preset: DraftConfig; leagueName?: string; poolSize: number; season: number; myUserId?: string
+function Setup({ scoring, preset, leagueName, poolSize, season, myUserId, onStart, onFollow, onAuction }: {
+  scoring: ScoringChoice; preset: DraftConfig; leagueName?: string; poolSize: number; season: number; myUserId?: string
   onAuction: (c: DraftConfig, budget: number) => void
   onStart: (m: Mode, c: DraftConfig) => void; onFollow: (d: SleeperDraft, c: DraftConfig, traded: boolean) => void
 }) {
@@ -156,13 +168,19 @@ function Setup({ preset, leagueName, poolSize, season, myUserId, onStart, onFoll
         {leagueName && <> Settings start from {leagueName}.</>}
       </p>
       {mode === 'Real draft' && <Follow season={season} myUserId={myUserId} onFollow={onFollow} />}
-      <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3">
+      <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-4">
         <Num label="Teams" value={c.teams} min={2} max={20} onChange={(teams) => set({ teams })} />
         {auction ? (
           <label className="text-sm"><span className="muted mb-1 block text-xs font-medium">Budget per team ($)</span>
             <input className="input w-full font-medium" inputMode="numeric" value={budgetText} onChange={(e) => setBudget(e.target.value.trim())} /></label>
         ) : <Num label="Your draft spot" value={c.mySlot} min={1} max={c.teams} onChange={(mySlot) => set({ mySlot })} />}
         <Num label="Bench spots" value={c.bench} min={0} max={15} onChange={(bench) => set({ bench })} />
+        <label className="text-sm">
+          <span className="muted mb-1 block text-xs font-medium">Scoring</span>
+          <select className="input w-full font-medium" value={scoring.value} onChange={(e) => scoring.onChange(e.target.value)}>
+            {scoring.options.map((s) => <option key={s} value={s}>{scoringLabel(s)}</option>)}
+          </select>
+        </label>
       </div>
       <h3 className="mt-6 mb-3 text-sm font-semibold">Starting lineup</h3>
       <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
@@ -170,7 +188,7 @@ function Setup({ preset, leagueName, poolSize, season, myUserId, onStart, onFoll
       </div>
       {tooMany && <p className="mt-4 text-sm" role="alert"><strong>Too many picks.</strong> That’s {totalPicks(c)} picks, but the board has {poolSize} players. Use fewer teams or bench spots.</p>}
       {auction && !empty && budget < rounds(c) && <p className="mt-4 text-sm" role="alert"><strong>Budget too small.</strong> Each team needs at least $1 for each of its {rounds(c)} roster spots.</p>}
-      <button className="btn mt-6" disabled={tooMany || empty || (auction && budget < rounds(c))}
+      <button className="btn mt-6" disabled={scoring.loading || tooMany || empty || (auction && budget < rounds(c))}
         onClick={() => (auction ? onAuction(c, budget) : onStart(mode, c))}>{auction ? 'Start auction' : 'Start drafting'}</button>
     </div>
   )
@@ -261,7 +279,7 @@ function useAdvice(pool: DraftPlayer[], rosters: DraftPlayer[][], pick: number, 
     return () => w.terminate()
   }, [])
   useEffect(() => {
-    if (on) worker.current?.postMessage({ id: pick, pool, rosters, pick, config, sims: ADVICE_SIMS })
+    if (on) worker.current?.postMessage({ id: pick, pool, rosters, pick, config })
   }, [on, pool, rosters, pick, config])
   return on && result?.id === pick ? result.advice : undefined
 }
@@ -350,7 +368,7 @@ function Live({ board, draft, update }: { board: DraftBoard; draft: Saved; updat
         <p className="card pad text-sm" role="note">This is a {follow.draft.season} draft. <span className="muted">The points and ADP shown are for {board.season}.</span></p>
       )}
       {over && <Summary rosters={rosters} c={c} me={me} />}
-      {myTurn && <AdvicePanel advice={advice} pool={byId} onPick={follow ? undefined : pick} />}
+      {myTurn && <AdvicePanel advice={advice} teams={c.teams} onPick={follow ? undefined : pick} />}
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-5">
         {!over && <div className="min-w-0 lg:col-span-3"><Available players={players} taken={taken} onPick={follow ? undefined : pick} mine={myTurn}
@@ -366,13 +384,15 @@ function Live({ board, draft, update }: { board: DraftBoard; draft: Saved; updat
   )
 }
 
-function AdvicePanel({ advice, pool, onPick }: {
-  advice: Advice[] | undefined; pool: Map<string, DraftPlayer>; onPick?: (id: string) => void
+const signed = (x: number) => `${Math.round(x) > 0 ? '+' : Math.round(x) < 0 ? '−' : ''}${Math.abs(Math.round(x))}`
+
+function AdvicePanel({ advice, teams, onPick }: {
+  advice: Advice[] | undefined; teams: number; onPick?: (id: string) => void
 }) {
   return (
     <section className="card pad" aria-label="Advice">
       <h2 className="font-semibold">Best picks for you</h2>
-      <p className="muted mb-4 text-xs">Each option is tried in {ADVICE_SIMS} simulated finishes of this draft. “Cost” is the season points you give up compared with the top choice.</p>
+      <p className="muted mb-4 text-xs">For each player, the rest of your draft is planned from who should still be left at each of your picks. The best pick is the one whose plan ends with the most points.</p>
       {!advice ? <div className="space-y-3" role="status" aria-label="Working out your best pick">
         {[0, 1, 2].map((i) => <div key={i} className="skeleton pulse h-14" />)}
       </div> : (
@@ -384,10 +404,18 @@ function AdvicePanel({ advice, pool, onPick }: {
                 <PositionBadge pos={a.player.position} />
                 <span className="truncate font-semibold">{a.player.name}</span>
               </div>
-              <div className="muted mt-2 mb-3 flex-1 space-y-0.5 text-xs">
-                <div>{i === 0 ? <span className="font-bold" style={{ color: 'var(--accent)' }}>★ Top choice</span> : `Cost: ${a.cost < 0.5 ? 'about even' : `${a.cost.toFixed(0)} pts`}`}</div>
-                <div>{Math.round(a.player.points)} projected points · ADP {pool.get(a.player.player_id)?.adp.toFixed(1)}</div>
-                {a.nextTurn != null && <div>{pct(a.nextTurn)} chance to last until your next pick</div>}
+              <div className="mt-2 mb-3 flex-1 text-xs">
+                <div>{i === 0 ? <span className="font-bold" style={{ color: 'var(--accent)' }}>★ Top choice</span>
+                  : <span className="muted">{a.behind < 0.5 ? 'About even with the top choice' : `${a.behind.toFixed(0)} points behind the top choice`}</span>}</div>
+                <p className="mt-1.5">{a.reason}</p>
+                <dl className="muted mt-2 grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 [&>dd]:text-right">
+                  <dt>Value over replacement</dt><dd className="tabular">{signed(a.vor)} pts</dd>
+                  <dt>Cost of waiting</dt><dd className="tabular">{Math.round(a.wait)} pts</dd>
+                  <dt>Would start for you</dt><dd className="tabular">{pct(a.starts)}</dd>
+                  <dt>Risk adjustment</dt><dd className="tabular">{signed(-a.risk)} pts</dd>
+                  {a.nextTurn != null && <><dt>Lasts to your next pick</dt><dd className="tabular">{pct(a.nextTurn)}</dd></>}
+                  <dt>ADP</dt><dd className="tabular">{a.player.adp.toFixed(1)} (round {Math.ceil(a.player.adp / teams)})</dd>
+                </dl>
               </div>
               {onPick && <button className="btn justify-center" onClick={() => onPick(a.player.player_id)}>Draft</button>}
             </li>
