@@ -452,7 +452,7 @@ def test_draft_backtest_reports_the_edge_over_adp(trained, monkeypatch):
     assert "draftConfig.json" in text
     data = sent[0]
     assert data["bench"] == 7 and data["slots"]["FLEX"] == 1
-    assert data["modes"] == ["new", "old", "adp"]
+    assert data["teams"] == [8] and data["modes"] == ["new", "old", "adp"]
     season = data["seasons"]["2026"]
     best = min(season["pool"], key=lambda p: p["adp"])
     assert best["position"] == "QB" and best["points"] > draft.MIN_POINTS
@@ -462,8 +462,10 @@ def test_draft_backtest_reports_the_edge_over_adp(trained, monkeypatch):
     sent.clear()
     run_script(trained, "draft_backtest", "--tune", "--teams", 8, "--repeats", 1, ADP_HISTORY=path,
                default_league_key=lambda: None, replay=replay, TUNE=range(2025, 2026),
-               GRID={"wait": [1.0], "bust": [0.0, 0.2]})
-    assert len(sent) == 3 and all(set(d["seasons"]) == {"2025"} for d in sent)
+               GRID={"wait": [0.5], "bust": [0.0]})
+    assert len(sent) == 4  # ADP, the shipped weights, and each change to them
+    assert sent[1]["weights"] != sent[2]["weights"]
+    assert all(set(d["seasons"]) == {"2025"} for d in sent)
 
 
 def test_draft_backtest_follows_the_league(monkeypatch):

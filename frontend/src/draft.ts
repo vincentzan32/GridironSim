@@ -200,7 +200,7 @@ export function botPick(avail: DraftPlayer[], roster: DraftPlayer[], left: numbe
     if (!push.has(p.position)) {
       const have = roster.filter((x) => x.position === p.position).length
       const spots = Object.entries(c.slots).reduce((n, [s, k]) => n + (SLOT_ELIGIBLE[s]?.includes(p.position) ? k : 0), 0)
-      push.set(p.position, legal(p.position, roster, left, c)
+      push.set(p.position, spots > 0 && legal(p.position, roster, left, c)
         ? (1 + config.opponents.crowding / Math.max(1, spots)) ** Math.max(0, have + 1 - spots) : Infinity)
     }
     const score = p.adp * push.get(p.position)! * Math.exp(noise * normal(rand))

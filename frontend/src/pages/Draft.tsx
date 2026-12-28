@@ -88,6 +88,12 @@ function Room({ board, preset, leagueName, storage, scoring, myUserId }: {
   scoring: ScoringChoice; board: DraftBoard; preset: DraftConfig; leagueName?: string; storage: string; myUserId?: string
 }) {
   const [draft, setDraft] = useState<Saved | null>(() => load(storage, board.season))
+  // Another scoring format can have its own draft in progress: open it instead of overwriting it.
+  const [shown, setShown] = useState(storage)
+  if (shown !== storage) {
+    setShown(storage)
+    setDraft(load(storage, board.season))
+  }
   const update = (d: Saved | null) => { setDraft(d); store(storage, d) }
   if (!draft) {
     return <Setup scoring={scoring} preset={preset} leagueName={leagueName} poolSize={board.players.length} season={board.season} myUserId={myUserId}

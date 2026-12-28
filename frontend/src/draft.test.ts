@@ -131,6 +131,13 @@ describe('replacement level', () => {
   }, 60_000)
 })
 
+describe('leagues without some positions', () => {
+  it('has nobody draft a kicker or defense that nobody can start', () => {
+    const conf = league(8, 3, { slots: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1 } })
+    expect(mock(conf).flat().some((x) => ['K', 'DEF'].includes(x.position))).toBe(false)
+  })
+})
+
 describe('waiting', () => {
   it('turns ADP into odds of lasting', () => {
     expect(lasts(5, 0, 20)).toBeLessThan(0.01)

@@ -325,6 +325,11 @@ test('draft room: settings follow the league, scoring can be changed, and picks 
   }
   await page.reload() // the scoring choice, and so the draft, is still there
   await expect(page.getByTestId('draft-status')).toContainText('Round 1')
+  // A new draft in the league's own scoring doesn't touch that one: choosing Standard opens it.
+  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('ffproj.draftScoring')).forEach((k) => localStorage.removeItem(k)))
+  await page.reload()
+  await page.getByLabel('Scoring').selectOption('std')
+  await expect(page.getByTestId('draft-status')).toContainText('Round 1')
 })
 
 test('real draft: you enter every pick, and advice comes on your turn', async ({ page }) => {

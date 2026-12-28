@@ -9,11 +9,10 @@ League settings (lineup, bench, scoring) come from the configured league, anothe
 --league, or frontend/src/draftConfig.json when there is none.
 
 Usage: python scripts/draft_backtest.py [--league KEY] [--teams 8 12] [--repeats 10]
-       python scripts/draft_backtest.py --tune      # weight grid, 2022-2024 only
+       python scripts/draft_backtest.py --tune      # other weights, 2022-2024 only
 """
 
 import argparse
-import itertools
 import json
 import os
 import subprocess
@@ -38,7 +37,10 @@ PARTIAL = 2026  # still being played when this was written: reported, never used
 SHARDS = min(8, os.cpu_count() or 1)
 WEEKS = 17
 MODES = {"new": "new logic", "old": "old logic", "adp": "ADP baseline"}
-GRID = {"wait": [1.0], "bust": [0.2], "upside": [0.5], "risk": [0.0]}
+# --tune changes one weight at a time from the shipped ones. A few coarse values: three
+# seasons can't tell finer ones apart.
+GRID = {"wait": [0.8, 0.9, 1.0], "bust": [0.0, 0.2, 0.4], "upside": [0.0, 0.5, 1.0],
+        "risk": [0.0, 1.0]}
 
 
 def league_settings(key: str | None, players: pd.DataFrame) -> dict:
@@ -126,9 +128,10 @@ def compare(runs: pd.DataFrame, by: str) -> pd.DataFrame:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--league", help='e.g. "sleeper:<id>"; default: the configured league')
-    parser.add_argument("--teams", type=int, nargs="+", help="league sizes (default: 8 and 12)")
+    parser.add_argument("--teams", type=int, nargs="+",
+                        help="league sizes (default: the league's own, 8 and 12)")
     parser.add_argument("--repeats", type=int, default=10, help="drafts per seat and season")
-    parser.add_argument("--tune", action="store_true", help="try a grid of weights on 2022-2024")
+    parser.add_argument("--tune", action="store_true", help="try other weights on 2022-2024")
     args = parser.parse_args()
     engine = get_engine()
     weeks = pd.read_sql("select player_id, season, week, season_type, receptions, "
@@ -140,7 +143,8 @@ def main() -> None:
     frame = draft_frame(adp, season_totals(weeks, fmt), players, fmt)
     seasons = [y for y in ([*TUNE] if args.tune else [*TUNE, TEST, PARTIAL])
                if y in set(frame["season"]) and y in set(weeks["season"])]
-    data = {"slots": s["slots"], "bench": s["bench"], "teams": args.teams or [8, 12],
+    sizes = args.teams or sorted({8, 12, s["teams"]})  # the league's own size is always there
+    data = {"slots": s["slots"], "bench": s["bench"], "teams": sizes,
             "repeats": args.repeats, "modes": list(MODES), "weights": {},
             "seasons": seasons_input(frame, weeks, seasons, fmt)}
     if args.tune:
@@ -152,9 +156,11 @@ def tune(data: dict) -> None:
     """Average gain over ADP for each set of weights, on the tuning seasons."""
     seat = ["season", "teams", "slot", "rep"]
     base = replay({**data, "modes": ["adp"]}).set_index(seat)
+    shipped = json.loads(CONFIG.read_text(encoding="utf-8"))["weights"]
+    tries = [shipped] + [{**shipped, k: v} for k, vs in GRID.items() for v in vs
+                         if v != shipped[k]]
     rows = []
-    for values in itertools.product(*GRID.values()):
-        w = dict(zip(GRID, values, strict=True))
+    for w in tries:
         got = replay({**data, "modes": ["new"], "weights": w}).set_index(seat)
         gain, gain2 = got["strict"] - base["strict"], got["streamed"] - base["streamed"]
         by = gain2.groupby(["season", "teams"]).mean()
