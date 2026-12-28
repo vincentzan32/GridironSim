@@ -435,31 +435,62 @@ def test_draft_backtest_reports_the_edge_over_adp(trained, monkeypatch):
                         for i, (pos, mean) in enumerate(ROSTER) if pos != "LB"])
     path = trained.root / "adp.csv"
     adp.to_csv(path, index=False)
-    sent = {}
+    sent = []
 
-    def replay(pool_file, teams, repeats):  # stands in for the TypeScript engine
-        sent.update(json.loads(pool_file.read_text()))
-        return pd.DataFrame([dict(season=s, slot=1, rep=0, mode=m, mine=v, others=1000, rank=r)
-                             for s in (2025, 2026) for m, v, r in (("advice", 1100, 1),
-                                                                   ("adp", 1040, 3))])
+    def replay(data):  # stands in for the TypeScript engine
+        sent.append(data)
+        return pd.DataFrame([dict(season=int(y), teams=t, slot=slot, rep=0, mode=m, strict=v,
+                                  streamed=v + 5, rank=1, QB=2, RB=5, WR=5, TE=2, K=1, DEF=1)
+                             for y in data["seasons"] for t in data["teams"] for slot in (1, 2)
+                             for m, v in (("new", 2060), ("old", 1990), ("adp", 2000))
+                             if m in data["modes"]])
 
     run_script(trained, "draft_backtest", "--teams", 8, "--repeats", 1, ADP_HISTORY=path,
-               SEASONS=range(2025, 2027), replay=replay)
+               default_league_key=lambda: None, replay=replay)
     text = (trained.root / "reports" / "draft.md").read_text(encoding="utf-8")
-    assert "+60 points a season" in text and "better in 2 of 2 seasons" in text
-    assert set(sent) == {"2025", "2026"}
-    best = min(sent["2026"], key=lambda p: p["adp"])
-    assert best["position"] == "QB" and best["points"] > draft.MIN_POINTS and "actual" in best
+    assert "+60" in text and "-10" in text and "2025 (held out)" in text
+    assert "draftConfig.json" in text
+    data = sent[0]
+    assert data["bench"] == 7 and data["slots"]["FLEX"] == 1
+    assert data["modes"] == ["new", "old", "adp"]
+    season = data["seasons"]["2026"]
+    best = min(season["pool"], key=lambda p: p["adp"])
+    assert best["position"] == "QB" and best["points"] > draft.MIN_POINTS
+    assert "actual" not in best and len(season["weeks"][best["player_id"]]) == 17
+
+    # Tuning never sees the held-out season or the unfinished one.
+    sent.clear()
+    run_script(trained, "draft_backtest", "--tune", "--teams", 8, "--repeats", 1, ADP_HISTORY=path,
+               default_league_key=lambda: None, replay=replay, TUNE=range(2025, 2026),
+               GRID={"wait": [1.0], "bust": [0.0, 0.2]})
+    assert len(sent) == 3 and all(set(d["seasons"]) == {"2025"} for d in sent)
 
 
-def test_draft_replay_reads_the_engines_output(world, tmp_path):
+def test_draft_backtest_follows_the_league(monkeypatch):
+    space = runpy.run_path(str(SCRIPTS / "draft_backtest.py"), run_name="draft_backtest")
+    settings = space["league_settings"]
+    league = SimpleNamespace(starter_slots=["QB", "RB", "RB", "SUPER_FLEX"], bench_slots=5,
+                             teams=[0] * 10, scoring_format="half~pass_td:2")
+    settings.__globals__["fetch_league"] = lambda players, key: (league, [])
+    got = settings("sleeper:1", pd.DataFrame())
+    assert got["slots"] == {"QB": 1, "RB": 2, "SUPER_FLEX": 1}
+    assert (got["bench"], got["teams"], got["scoring"]) == (5, 10, "half")
+
+    def down(players, key):
+        raise RuntimeError("no answer")
+    settings.__globals__["fetch_league"] = down
+    assert settings("sleeper:1", pd.DataFrame())["source"] == "draftConfig.json"
+
+
+def test_draft_replay_reads_the_engines_output(world):
     space = runpy.run_path(str(SCRIPTS / "draft_backtest.py"), run_name="draft_backtest")
     seen = []
 
     def run(cmd, **kw):
         seen.append(cmd)
-        return SimpleNamespace(stdout='{"season": "2025", "mine": 1}\n')
+        return SimpleNamespace(stdout='{"season": 2025, "strict": 1}\n')
 
     space["replay"].__globals__["subprocess"] = SimpleNamespace(run=run)
-    out = space["replay"](tmp_path / "pools.json", 8, 2)
-    assert len(out) == space["SHARDS"] == len(seen) and seen[0][3:5] == ["8", "2"]
+    out = space["replay"]({"seasons": {}})
+    assert len(out) == space["SHARDS"] == len(seen)
+    assert sorted(cmd[3] for cmd in seen) == [str(i) for i in range(space["SHARDS"])]

@@ -310,6 +310,23 @@ test('mock draft: advice, picks, undo, and it survives a reload', async ({ page 
   await expect(team).not.toContainText(name)
 })
 
+test('draft room: settings follow the league, scoring can be changed, and picks are explained', async ({ page, request }) => {
+  const league = await (await request.get('/api/league')).json()
+  await page.goto('/draft')
+  await expect(page.getByLabel('Teams')).toHaveValue(String(league.teams.length))
+  await expect(page.getByLabel('Bench spots')).toHaveValue(String(league.bench_slots))
+  const board = page.waitForResponse((r) => r.url().includes('/draft/board') && r.url().includes('scoring=std'))
+  await page.getByLabel('Scoring').selectOption('std')
+  await board
+  await page.getByRole('button', { name: 'Start drafting' }).click()
+  const top = page.getByTestId('advice').first()
+  for (const text of ['Fills an open', 'Value over replacement', 'Cost of waiting', 'Would start for you', 'Risk adjustment']) {
+    await expect(top).toContainText(text)
+  }
+  await page.reload() // the scoring choice, and so the draft, is still there
+  await expect(page.getByTestId('draft-status')).toContainText('Round 1')
+})
+
 test('real draft: you enter every pick, and advice comes on your turn', async ({ page }) => {
   await page.goto('/draft')
   await page.getByRole('tab', { name: 'Real draft' }).click()

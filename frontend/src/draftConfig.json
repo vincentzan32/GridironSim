@@ -5,7 +5,7 @@
     "slots": { "QB": 1, "RB": 2, "WR": 2, "TE": 1, "FLEX": 1, "K": 1, "DEF": 1 },
     "bench": 7
   },
-  "weights": { "wait": 1, "bust": 0.2, "upside": 0.5, "risk": 1 },
+  "weights": { "wait": 1, "bust": 0.2, "upside": 1, "risk": 1 },
   "weeks": 17,
   "healthy": { "QB": 0.86, "RB": 0.81, "WR": 0.84, "TE": 0.82, "K": 0.92, "DEF": 0.94 },
   "risk": {

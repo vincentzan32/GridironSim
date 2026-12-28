@@ -31,7 +31,7 @@ from ffproj.db.session import get_engine
 from ffproj.ingest.league import LeagueError, default_league_key, fetch_league
 from ffproj.models.draft import ADP_HISTORY, RankCurve, draft_frame, season_totals
 
-CONFIG = PROJECT_ROOT / "frontend" / "src" / "draftConfig.json"
+CONFIG = Path(__file__).resolve().parents[1] / "frontend" / "src" / "draftConfig.json"
 TUNE = range(2022, 2025)  # weights are chosen on these
 TEST = 2025  # held out
 PARTIAL = 2026  # still being played when this was written: reported, never used to choose
